@@ -44,7 +44,7 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/BETALAB-team/pyCaRM"
-Documentation = "https://betalab-team.github.io/pyCaRM/"
+Documentation = "https://pycarm.readthedocs.io/"
 Repository = "https://github.com/BETALAB-team/pyCaRM"
 "Bug Tracker" = "https://github.com/BETALAB-team/pyCaRM/issues"
 

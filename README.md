@@ -13,7 +13,7 @@ borehole heat exchanger (BHE) systems. It models the transient thermal response
 of the ground and borehole, supporting single and multi-borehole configurations 
 with surface boundary conditions.
 
-> 📖 **Documentation:** https://betalab-team.github.io/pyCaRM/
+> 📖 **Documentation:** https://pycarm.readthedocs.io/
 
 ## Features
 
@@ -52,16 +52,16 @@ pip install -e ".[dev]"
 
 ## Optional Dependencies
 
-- [CoolProp](http://www.coolprop.org) — for computing fluid thermophysical properties. Install with `pip install pyCaRM-BHE[coolprop]`. See [Fluid Properties](https://betalab-team.github.io/pyCaRM/fluid_properties.html) for usage.
+- [CoolProp](http://www.coolprop.org) — for computing fluid thermophysical properties. Install with `pip install pyCaRM-BHE[coolprop]`. See [Fluid Properties](https://pycarm.readthedocs.io/en/latest/fluid_properties.html) for usage.
 
 ## Documentation
 
-Full documentation is available at **https://betalab-team.github.io/pyCaRM/**.
+Full documentation is available at **https://pycarm.readthedocs.io/**.
 
 ## Examples
 
 Complete working scripts for all supported configurations are available in the
-`examples/` folder. See also the [documentation](https://betalab-team.github.io/pyCaRM/)
+`examples/` folder. See also the [documentation](https://pycarm.readthedocs.io/)
 for detailed usage guides.
 
 - `SingleUtube_multi_parallel.py` — multi-borehole field, parallel mode
@@ -99,7 +99,7 @@ If you use pyCaRM in your research, please cite:
 ```
 
 The models and methods pyCaRM builds on are listed in the
-[References](https://betalab-team.github.io/pyCaRM/references.html) page of the documentation.
+[References](https://pycarm.readthedocs.io/en/latest/references.html) page of the documentation.
 
 ## License
 
