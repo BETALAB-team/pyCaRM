@@ -48,5 +48,5 @@ Contact
 Links
 -----
 
-- `BETALAB <https://betalab.dii.unipd.it>`_
+- `BETALAB <https://research.dii.unipd.it/betalab/>`_
 - `Department of Industrial Engineering <https://www.dii.unipd.it>`_
