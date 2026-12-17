@@ -5,6 +5,7 @@
 [![CI](https://github.com/BETALAB-team/pyCaRM/actions/workflows/ci.yml/badge.svg)](https://github.com/BETALAB-team/pyCaRM/actions/workflows/ci.yml)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![PySimHub](https://pysimhub.io/badge.svg)](https://pysimhub.io/projects/pycarm)
 
 <img src="docs/pyCaRM_newlogo.svg" width="150" align="left">
 
