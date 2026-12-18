@@ -131,6 +131,23 @@ def two_bhe_irregular_model(ground_mesh, stratification, borehole, fluid):
 
 
 @pytest.fixture
+def three_bhe_irregular_model(ground_mesh, stratification, borehole, fluid):
+    fi = FieldInput(
+        n_bhes=3, xmin=-5.0, ymin=-5.0, xmax=15.0, ymax=10.0, rb=0.075, layout="irregular"
+    )
+    fi.from_array(np.array([0.0, 3.0, 1.0]), np.array([0.0, 0.5, 4.0]))
+    return PhysicalModel(
+        ground_geom=GroundGeometry(rn=None, D0=0.15, L=20.0, L_sup=1.0, L_inf=5.0),
+        ground_mesh=ground_mesh,
+        borehole=borehole,
+        fluid=fluid,
+        Tg=TG,
+        stratification=stratification,
+        fieldinput=fi,
+    )
+
+
+@pytest.fixture
 def two_bhe_irrigation_model(ground_mesh, stratification, irrigation_borehole, fluid):
     fi = FieldInput(
         n_bhes=2, xmin=-5.0, ymin=-5.0, xmax=15.0, ymax=5.0, rb=0.075, layout="irregular"
@@ -247,7 +264,7 @@ def test_parallel_run_with_fls_cache_matches_uncached(
             model=two_bhe_irregular_model, envprops=env_props,
             envinput=EnvironmentalTimeSeries.from_array(TG, T_ext, solar),
             timesteps=3600.0, n_steps=n_steps, mw_tot=mw_tot, Tf1=Tf1,
-            fls_cache_dir=cache_dir,
+            fls_cache_dir=cache_dir, fls_aggregation=False,
         )
 
     run(2 * N_STEPS, tmp_path / "fls_cache")  # builds the cache only
@@ -257,6 +274,39 @@ def test_parallel_run_with_fls_cache_matches_uncached(
     uncached.run(parallel=True)
 
     np.testing.assert_array_equal(cached.T_history, uncached.T_history)
+
+
+def test_parallel_run_with_fls_aggregation_matches_full_superposition(
+    three_bhe_irregular_model, env_props, tmp_path, monkeypatch
+):
+    """Two months of daily steps with loads that change sign: load aggregation
+    and full superposition give outlet temperatures within 0.1 mK, and identical
+    ones over the first 8 steps, where every aggregation cell is one step wide."""
+    monkeypatch.chdir(tmp_path)
+    n_steps = 60
+    days = np.arange(n_steps)
+    Tf1 = TG + np.array([[-6.0], [4.0], [-2.0]]) * np.cos(2 * np.pi * days / 30)
+    T_ext = np.full(n_steps, 10.0, dtype=np.float64)
+    solar = np.full(n_steps, 200.0, dtype=np.float64)
+
+    def outlet(fls_aggregation):
+        sim = Simulation(
+            model=three_bhe_irregular_model, envprops=env_props,
+            envinput=EnvironmentalTimeSeries.from_array(TG, T_ext, solar),
+            timesteps=86400.0, n_steps=n_steps,
+            mw_tot=np.full((3, n_steps), 0.2, dtype=np.float64), Tf1=Tf1,
+            fls_aggregation=fls_aggregation,
+        )
+        T_history = sim.run(parallel=True)
+        ground = three_bhe_irregular_model.ground[0]
+        ns = ground.m_mesh_sup + 1
+        nm = ground.n_mesh * ground.m_mesh
+        return T_history[1:, :, ns + nm + three_bhe_irregular_model.borehole.id_outlet]
+
+    aggregated, full = outlet(True), outlet(False)
+
+    np.testing.assert_array_equal(aggregated[:8], full[:8])
+    np.testing.assert_allclose(aggregated, full, rtol=0.0, atol=1e-4)
 
 
 # ============================================================
