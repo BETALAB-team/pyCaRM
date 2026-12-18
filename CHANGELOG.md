@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-18
+
+### Changed
+
+- `Helical`: the helix pipe now uses curved-pipe convection correlations
+  instead of the straight-pipe ones: Manlapaz-Churchill (1981) below the
+  critical Reynolds number of Schmidt (1967), Gnielinski (1986) for coils
+  above Re = 2.2e4, linear in Re between, with the pitch-corrected curvature
+  diameter (VDI Heat Atlas G3). Results change for every helical borehole.
+  New attributes `Helical.Dw` and `Helical.Re_crit`.
+
+### Fixed
+
+- Laminar Nusselt number (Re <= 2000) of straight pipes used a fixed Re = 2000
+  instead of the actual Re, so every laminar flow got the same convective
+  coefficient. Affects SingleUtube, DoubleUtube, Coaxial and the straight pipe
+  of Helical at laminar flow.
+
 ## [0.2.2] - 2026-10-13
 
 ### Fixed

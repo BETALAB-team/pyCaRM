@@ -32,6 +32,23 @@ CaRM model
   exchangers with helical-shaped pipe.* Energy Conversion and Management, 372, 122336.
   https://doi.org/10.1016/j.enconman.2026.122336
 
+Helix convection
+----------------
+
+Convective heat transfer in the helical pipe of ``Helical``.
+
+- Schmidt, E.F. (1967). *Wärmeübergang und Druckverlust in Rohrschlangen.*
+  Chemie Ingenieur Technik, 39(13), 781–789.
+
+- Manlapaz, R.L., Churchill, S.W. (1981). *Fully developed laminar convection
+  from a helical coil.* Chemical Engineering Communications, 9(1-6), 185–200.
+
+- Gnielinski, V. (1986). *Correlations for the pressure drop in helically coiled
+  tubes.* International Chemical Engineering, 26(1), 36–44.
+
+- VDI e.V. (Ed.) (2010). *VDI Heat Atlas*, 2nd ed., Chapter G3: Heat transfer in
+  helically coiled tubes. Springer, Berlin.
+
 Thermal interference (FLS)
 --------------------------
 

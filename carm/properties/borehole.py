@@ -527,7 +527,7 @@ class SingleUtube(Utube):
         Pr = (self.fluid.cp_w * self.fluid.rho_w * self.fluid.ni_w) / self.fluid.k_w
 
         if Re <= 2000:
-            Nu = 1.61 * (2000 * Pr * (self.Dpi) / self.Lbore) ** (1 / 3)
+            Nu = 1.61 * (Re * Pr * (self.Dpi) / self.Lbore) ** (1 / 3)
 
         elif Re > 2000 and Re <= 10000:
             Nu = (
@@ -667,7 +667,7 @@ class DoubleUtube(Utube):
         Pr = (self.fluid.cp_w * self.fluid.rho_w * self.fluid.ni_w) / self.fluid.k_w
 
         if Re <= 2000:
-            Nu = 1.61 * (2000 * Pr * (self.Dpi) / self.Lbore) ** (1 / 3)
+            Nu = 1.61 * (Re * Pr * (self.Dpi) / self.Lbore) ** (1 / 3)
 
         elif Re > 2000 and Re <= 10000:
             Nu = (
@@ -876,7 +876,7 @@ class Coaxial(BoreholeProperties):
         Pr1 = (self.fluid.cp_w * self.fluid.rho_w * self.fluid.ni_w) / self.fluid.k_w
 
         if Re1 <= 2000:
-            Nu1 = 1.61 * (2000 * Pr1 * self.r1i * 2 / self.Lbore) ** (1 / 3)
+            Nu1 = 1.61 * (Re1 * Pr1 * self.r1i * 2 / self.Lbore) ** (1 / 3)
 
         elif Re1 > 2000 and Re1 <= 10000:
             Nu1 = (
@@ -897,7 +897,7 @@ class Coaxial(BoreholeProperties):
         Pr2 = (self.fluid.cp_w * self.fluid.rho_w * self.fluid.ni_w) / self.fluid.k_w
 
         if Re2 <= 2000:
-            Nu2 = 1.61 * (2000 * Pr2 * self.De / self.Lbore) ** (1 / 3)
+            Nu2 = 1.61 * (Re2 * Pr2 * self.De / self.Lbore) ** (1 / 3)
 
         elif Re2 > 2000 and Re2 <= 10000:
             Nu2 = (
@@ -957,6 +957,9 @@ class Helical(BoreholeProperties):
 
     A helical coil wound inside the borehole. The geometry is parameterized
     by the helix radius, pipe diameter, and number of turns.
+    Pipe 1 (straight) uses straight-pipe convection correlations; pipe 2
+    (the helix) uses curved-pipe ones based on the critical Reynolds number
+    ``Re_crit`` and the curvature diameter ``Dw``.
 
     Attributes
     ----------
@@ -976,6 +979,10 @@ class Helical(BoreholeProperties):
         Flow direction: ``'1_2'`` (supply in pipe 1) or ``'2_1'`` (supply in pipe 2).
     Lp2tot: float
         Total length helical pipe [m].
+    Dw : float
+        Pitch-corrected curvature diameter of the helix [m].
+    Re_crit : float
+        Critical Reynolds number of the helix (Schmidt, 1967) [-].
     k_pipe : float
         Thermal conductivity of the pipe material [W / (m K)].
     n_equations : int
@@ -1074,6 +1081,10 @@ class Helical(BoreholeProperties):
         self.r2o = self.Dpi2 / 2 + self.pipe_thick
         self.r2i = self.r2o - self.pipe_thick
         self.roh = self.rih + Dpi2 + 2 * pipe_thick
+        # helix curvature with the pitch correction (VDI Heat Atlas G3)
+        Dc = 2.0 * (self.rih + self.r2o)
+        self.Dw = Dc * (1.0 + (self.P / (np.pi * Dc)) ** 2)
+        self.Re_crit = 2300.0 * (1.0 + 8.6 * (self.Dpi2 / self.Dw) ** 0.45)
         self.rcore = np.sqrt((self.r1o**2 + self.rih**2) / 2.0)
         self.rshell_middle = np.sqrt((self.roh**2 + (self.D0 / 2.0) ** 2) / 2.0)
         self.capshellcoeff = (
@@ -1250,7 +1261,7 @@ class Helical(BoreholeProperties):
         Pr1 = (self.fluid.cp_w * self.fluid.rho_w * self.fluid.ni_w) / self.fluid.k_w
 
         if Re1 <= 2000:
-            Nu = 1.61 * (2000 * Pr1 * (self.Dpi1) / self.Lbore) ** (1 / 3)
+            Nu = 1.61 * (Re1 * Pr1 * (self.Dpi1) / self.Lbore) ** (1 / 3)
 
         elif Re1 > 2000 and Re1 <= 10000:
             Nu = (
@@ -1268,19 +1279,7 @@ class Helical(BoreholeProperties):
         Re2 = (4 * mw) / (np.pi * (self.Dpi2) * self.fluid.rho_w * self.fluid.ni_w)
         Pr2 = (self.fluid.cp_w * self.fluid.rho_w * self.fluid.ni_w) / self.fluid.k_w
 
-        if Re2 <= 2000:
-            Nu = 1.61 * (2000 * Pr2 * (self.Dpi2) / self.Lp2tot) ** (1 / 3)
-
-        elif Re2 > 2000 and Re2 <= 10000:
-            Nu = (
-                0.116
-                * (Re2 ** (2 / 3) - 125)
-                * (Pr2 ** (1 / 3))
-                * (1 + ((self.Dpi2) / self.Lp2tot) ** (2 / 3))
-            )
-
-        else:
-            Nu = 0.023 * (Re2**0.8) * (Pr2 ** (1 / 3))
+        Nu = self._helical_nusselt(Re2, Pr2)
 
         alpha_w2 = (self.fluid.k_w * Nu) / (self.Dpi2)
         return alpha_w1, alpha_w2
@@ -1293,6 +1292,33 @@ class Helical(BoreholeProperties):
         R_conv2 = 1 / (2 * np.pi * self.r2i * self.dz * self.F * alpha_w2)
 
         return R_conv1, R_conv2
+
+    def _helical_nusselt(self, Re: float, Pr: float) -> float:
+        # helix: laminar below Re_crit, turbulent above 2.2e4,
+        # linear in Re between (VDI Heat Atlas G3)
+        Re_turb = 2.2e4
+        if Re < self.Re_crit:
+            return self._helical_nusselt_laminar(Re, Pr)
+        if Re > Re_turb:
+            return self._helical_nusselt_turbulent(Re, Pr)
+        Nu_lam = self._helical_nusselt_laminar(self.Re_crit, Pr)
+        Nu_turb = self._helical_nusselt_turbulent(Re_turb, Pr)
+        return Nu_lam + (Nu_turb - Nu_lam) * (Re - self.Re_crit) / (
+            Re_turb - self.Re_crit
+        )
+
+    def _helical_nusselt_laminar(self, Re: float, Pr: float) -> float:
+        # Manlapaz & Churchill (1981), constant wall temperature
+        dean = Re * np.sqrt(self.Dpi2 / self.Dw)
+        x1 = (1.0 + 957.0 / (dean**2 * Pr)) ** 2
+        x2 = 1.0 + 0.477 / Pr
+        return ((3.657 + 4.343 / x1) ** 3 + 1.158 * (dean / x2) ** 1.5) ** (1 / 3)
+
+    def _helical_nusselt_turbulent(self, Re: float, Pr: float) -> float:
+        # Gnielinski (1986) for coils
+        friction = 0.3164 * Re ** (-0.25) + 0.03 * np.sqrt(self.Dpi2 / self.Dw)
+        f8 = friction / 8.0
+        return f8 * Re * Pr / (1.0 + 12.7 * np.sqrt(f8) * (Pr ** (2 / 3) - 1.0))
 
     def crossing_time_calculation(self, mw_tot: NDArray) -> NDArray:
         """

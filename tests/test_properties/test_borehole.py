@@ -546,6 +546,20 @@ def test_coaxial_invalid_supply_return():
         )
 
 
+
+@pytest.mark.parametrize("bhe", ["single_utube", "double_utube", "coaxial", "helical"])
+def test_laminar_nusselt_scales_with_reynolds(bhe, request):
+    """The straight-pipe laminar branch is Nu = 1.61 (Re Pr D / L)^(1/3):
+    halving a laminar flow divides the coefficient by 2^(1/3). For Helical
+    only pipe 1 is straight; the helix has its own correlations."""
+    props = request.getfixturevalue(bhe)
+    mw = 0.01  # laminar in every fixture
+    alpha_full = np.atleast_1d(props._alpha_calculation(mw_tot=mw))
+    alpha_half = np.atleast_1d(props._alpha_calculation(mw_tot=mw / 2))
+    if bhe == "helical":
+        alpha_full, alpha_half = alpha_full[:1], alpha_half[:1]
+    np.testing.assert_allclose(alpha_full / alpha_half, 2 ** (1 / 3), rtol=1e-12)
+
 # ============================================================
 # Helical — valori numerici
 # ============================================================
@@ -612,6 +626,21 @@ def test_helical_c_fluid2(helical):
     expected = 1000.1435933169 * 4207.40834247225 * np.pi * dz * F * r2i**2
     assert helical.C_fluid2 == pytest.approx(expected, rel=1e-6)
 
+
+def test_helical_curvature_diameter(helical):
+    # D_c = 2 (rih + r2o) = 2 * 0.269, pitch-corrected (VDI Heat Atlas G3)
+    Dc = 2 * 0.269
+    expected = Dc * (1 + (0.1524 / (np.pi * Dc)) ** 2)
+    assert helical.Dw == pytest.approx(expected, rel=1e-9)
+
+
+def test_helical_critical_reynolds(helical):
+    # Schmidt (1967): Re_crit = 2300 (1 + 8.6 (d / D_w)^0.45)
+    Dc = 2 * 0.269
+    Dw = Dc * (1 + (0.1524 / (np.pi * Dc)) ** 2)
+    expected = 2300 * (1 + 8.6 * (0.01694 / Dw) ** 0.45)
+    assert helical.Re_crit == pytest.approx(expected, rel=1e-9)
+    assert helical.Re_crit > 2300
 
 def test_helical_invalid_rih():
     with pytest.raises(ValueError):
