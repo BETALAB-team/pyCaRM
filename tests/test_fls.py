@@ -93,6 +93,7 @@ def fls(two_borehole_model):
         physicalmodel=two_borehole_model,
         n_steps=n_steps,
         time_hist=time_hist,
+        aggregation=False,
     )
 
 
@@ -141,6 +142,7 @@ def test_continuous_mode_shape(two_borehole_model):
         n_steps=n_steps,
         time_hist=time_hist,
         fls_mode="continuous",
+        aggregation=False,
     )
     assert fls_cont.response_matrix.shape == (n_steps + 1, 2, 2)
     assert np.all(fls_cont.response_matrix[1:, 0, 0] > 0)
@@ -205,6 +207,7 @@ def fls_any_mode(request, two_borehole_model):
         time_hist=time_hist,
         fls_mode=request.param,
         fls_image=True,
+        aggregation=False,
     )
 
 
@@ -260,7 +263,7 @@ def test_fls_image_lowers_response(two_borehole_model, mode):
     R = {
         img: FiniteLineSolution(
             physicalmodel=two_borehole_model, n_steps=n_steps, time_hist=grid,
-            fls_mode=mode, fls_image=img,
+            fls_mode=mode, fls_image=img, aggregation=False,
         ).response_matrix[1:]
         for img in (True, False)
     }
@@ -281,22 +284,24 @@ def _grid(n, dt=3600.0):
 
 def _forbid_compute(monkeypatch):
     """Make any FLS integration fail, so that only a cache hit can succeed."""
-    def fail(self, out):
+    def fail(self, out, t_start, t_end):
         raise AssertionError("increments were computed, expected a cache hit")
-    monkeypatch.setattr(FiniteLineSolution, "_fill_increments_sqrt", fail)
-    monkeypatch.setattr(FiniteLineSolution, "_fill_increments_continuous", fail)
+    monkeypatch.setattr(FiniteLineSolution, "_fill_responses_sqrt", fail)
+    monkeypatch.setattr(FiniteLineSolution, "_fill_responses_continuous", fail)
 
 
 def test_cache_none_writes_nothing(two_borehole_model, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    FiniteLineSolution(physicalmodel=two_borehole_model, n_steps=n_steps, time_hist=time_hist)
+    FiniteLineSolution(
+        physicalmodel=two_borehole_model, n_steps=n_steps, time_hist=time_hist, aggregation=False,
+    )
     assert list(tmp_path.iterdir()) == []
 
 
 def test_cache_miss_writes_npy_and_sidecar(two_borehole_model, tmp_path):
     fls = FiniteLineSolution(
         physicalmodel=two_borehole_model, n_steps=n_steps, time_hist=time_hist,
-        fls_mode="continuous", cache_dir=tmp_path,
+        fls_mode="continuous", aggregation=False, cache_dir=tmp_path,
     )
     (npy,) = tmp_path.glob("*.npy")
     (sidecar,) = tmp_path.glob("*.json")
@@ -316,15 +321,16 @@ def test_cache_miss_writes_npy_and_sidecar(two_borehole_model, tmp_path):
 def test_cache_hit_equals_uncached(two_borehole_model, tmp_path, monkeypatch, mode):
     uncached = FiniteLineSolution(
         physicalmodel=two_borehole_model, n_steps=n_steps, time_hist=time_hist, fls_mode=mode,
+        aggregation=False,
     )
     FiniteLineSolution(
         physicalmodel=two_borehole_model, n_steps=n_steps, time_hist=time_hist,
-        fls_mode=mode, cache_dir=tmp_path,
+        fls_mode=mode, aggregation=False, cache_dir=tmp_path,
     )
     _forbid_compute(monkeypatch)
     hit = FiniteLineSolution(
         physicalmodel=two_borehole_model, n_steps=n_steps, time_hist=time_hist,
-        fls_mode=mode, cache_dir=tmp_path,
+        fls_mode=mode, aggregation=False, cache_dir=tmp_path,
     )
     assert isinstance(hit._response_increments, np.memmap)
     np.testing.assert_array_equal(hit._response_increments, uncached._response_increments)
@@ -332,12 +338,16 @@ def test_cache_hit_equals_uncached(two_borehole_model, tmp_path, monkeypatch, mo
 
 def test_cache_shorter_run_served_by_slicing(two_borehole_model, tmp_path, monkeypatch):
     FiniteLineSolution(
-        physicalmodel=two_borehole_model, n_steps=n_steps, time_hist=time_hist, cache_dir=tmp_path,
+        physicalmodel=two_borehole_model, n_steps=n_steps, time_hist=time_hist,
+        aggregation=False, cache_dir=tmp_path,
     )
-    short = FiniteLineSolution(physicalmodel=two_borehole_model, n_steps=4, time_hist=_grid(4))
+    short = FiniteLineSolution(
+        physicalmodel=two_borehole_model, n_steps=4, time_hist=_grid(4), aggregation=False,
+    )
     _forbid_compute(monkeypatch)
     sliced = FiniteLineSolution(
-        physicalmodel=two_borehole_model, n_steps=4, time_hist=_grid(4), cache_dir=tmp_path,
+        physicalmodel=two_borehole_model, n_steps=4, time_hist=_grid(4),
+        aggregation=False, cache_dir=tmp_path,
     )
     assert sliced._response_increments.shape == (4, 2, 2)
     np.testing.assert_array_equal(sliced._response_increments, short._response_increments)
@@ -345,10 +355,12 @@ def test_cache_shorter_run_served_by_slicing(two_borehole_model, tmp_path, monke
 
 def test_cache_too_short_is_recomputed_and_replaced(two_borehole_model, tmp_path):
     FiniteLineSolution(
-        physicalmodel=two_borehole_model, n_steps=4, time_hist=_grid(4), cache_dir=tmp_path,
+        physicalmodel=two_borehole_model, n_steps=4, time_hist=_grid(4),
+        aggregation=False, cache_dir=tmp_path,
     )
     longer = FiniteLineSolution(
-        physicalmodel=two_borehole_model, n_steps=n_steps, time_hist=time_hist, cache_dir=tmp_path,
+        physicalmodel=two_borehole_model, n_steps=n_steps, time_hist=time_hist,
+        aggregation=False, cache_dir=tmp_path,
     )
     (npy,) = tmp_path.glob("*.npy")
     assert np.load(npy).shape == (n_steps, 2, 2)
@@ -384,6 +396,7 @@ def test_cache_key_change_misses(fluid, tmp_path, monkeypatch, model_change, fls
             time_hist=_grid(n_steps, dt),
             fls_mode=fls_mode,
             fls_image=fls_image,
+            aggregation=False,
             cache_dir=tmp_path,
         )
     build({})
@@ -398,6 +411,7 @@ def test_cache_tmp_file_removed_on_failure(two_borehole_model, tmp_path, monkeyp
             physicalmodel=two_borehole_model,
             n_steps=n_steps,
             time_hist=time_hist,
+            aggregation=False,
             cache_dir=tmp_path,
         )
     assert list(tmp_path.iterdir()) == []
@@ -407,5 +421,6 @@ def test_cache_requires_uniform_time_grid(two_borehole_model, tmp_path):
     uneven = np.cumsum(np.linspace(3600.0, 7200.0, n_steps))
     with pytest.raises(ValueError, match="uniform"):
         FiniteLineSolution(
-            physicalmodel=two_borehole_model, n_steps=n_steps, time_hist=uneven, cache_dir=tmp_path,
+            physicalmodel=two_borehole_model, n_steps=n_steps, time_hist=uneven,
+            aggregation=False, cache_dir=tmp_path,
         )

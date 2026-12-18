@@ -332,6 +332,7 @@ class Simulation:
                 time_hist=time_hist,
                 fls_mode=self.fls_mode,
                 fls_image=self.fls_image,
+                aggregation=False,
                 cache_dir=self.fls_cache_dir,
             )
 
