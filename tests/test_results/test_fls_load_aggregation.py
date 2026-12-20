@@ -1,15 +1,14 @@
 # -*- coding: utf-8 -*-
 """
-Results test: FLS penalty by load aggregation (Claesson and Javed, 2012).
+Results test: FLS penalty by load aggregation (exact cell means over the
+Claesson and Javed, 2012, cell layout).
 
 Compares the aggregated penalty of ``FiniteLineSolution`` with full
-superposition (``aggregation=False``) and with pygfunction's
-``ClaessonJaved`` fed pyCaRM's own FLS response, on a small irregular field
-(3 short boreholes) over two years of daily steps with a random load
-history that changes sign.
+superposition (``aggregation=False``) on a small irregular field (3 short
+boreholes) over two years of daily steps, with a random load history that
+changes sign and with a constant load.
 """
 import numpy as np
-import pygfunction as gt
 import pytest
 
 from carm import (
@@ -106,40 +105,26 @@ def test_first_eight_steps_equal_full_superposition(fls_pair, q_nbhes):
 
 
 def test_aggregation_close_to_full_superposition(fls_pair, q_nbhes):
-    """Every step within 2 % of the peak full-superposition penalty."""
+    """Every step within 1 % of the peak full-superposition penalty."""
     agg, full = fls_pair
     dT_agg = np.array([agg._compute_delta_t(q_nbhes, s)[:, 0] for s in range(N_STEPS + 1)])
     dT_full = np.array([full._compute_delta_t(q_nbhes, s)[:, 0] for s in range(N_STEPS + 1)])
     peak = np.abs(dT_full).max()
-    assert np.abs(dT_agg - dT_full).max() < 0.02 * peak
+    assert np.abs(dT_agg - dT_full).max() < 0.01 * peak
 
 
-def test_aggregation_matches_pygfunction_claesson_javed(fls_pair, q_nbhes, three_borehole_model):
-    """pygfunction aggregates the same load history over its own cells, fed
-    the FLS response at its cell edges from a full-superposition pyCaRM FLS
-    on that (non-uniform) time grid. pygfunction includes the current load,
-    pyCaRM only past ones: its penalty after setting load ``step - 1`` is
-    pyCaRM's penalty at ``step``."""
-    agg, _ = fls_pair
-    n_bhes = 3
-    lagg = gt.load_aggregation.ClaessonJaved(
-        DT, N_STEPS * DT, nSources=n_bhes, cells_per_level=FiniteLineSolution.N_CELLS
-    )
-    t_edges = lagg.get_times_for_simulation()
-    R = FiniteLineSolution(
-        physicalmodel=three_borehole_model, n_steps=len(t_edges), time_hist=t_edges,
-        fls_mode=agg.fls_mode, fls_image=agg.fls_image, aggregation=False,
-    ).response_matrix[1:]
-    lagg.initialize(R.transpose(2, 1, 0))  # (source, receiver, t) -> (receiver, source, t)
-
-    const = 1.0 / (2.0 * np.pi * three_borehole_model.ground[0].k_mean * H)
-    for step in range(1, N_STEPS + 1):
-        lagg.next_time_step(step * DT)
-        lagg.set_current_load(q_nbhes[step - 1])
+def test_constant_load_equals_full_superposition_on_cell_edges(fls_pair):
+    """With a constant load, a history ending on a cell edge leaves every cell
+    either full or empty, so the cell means are exact and the penalty equals
+    full superposition up to the integration round-off."""
+    agg, full = fls_pair
+    q_const = np.tile([10.0, -5.0, 7.0], (N_STEPS, 1))
+    n = FiniteLineSolution.N_CELLS
+    edges = [n * (2**v - 1) for v in range(1, 7)]  # 8, 24, 56, 120, 248, 504
+    for step in edges:
         np.testing.assert_allclose(
-            agg._compute_delta_t(q_nbhes, step)[:, 0],
-            lagg.temporal_superposition() * const,
-            rtol=1e-8, atol=1e-14,
+            agg._compute_delta_t(q_const, step), full._compute_delta_t(q_const, step),
+            rtol=1e-8,
         )
 
 

@@ -5,8 +5,8 @@ Finite Line Source (FLS) module.
 Computes the far-field thermal response of the borehole field using the
 Finite Line Source analytical model. Handles both single and multi-borehole
 configurations, superposing the heat load history either by load aggregation
-(Claesson and Javed, 2012) or by full superposition of precomputed response
-increments.
+(exact means of the past loads over the cells of Claesson and Javed, 2012) or by
+full superposition of precomputed response increments.
 
 The FLS uses the real part (the borehole as a line source in an infinite
 medium) and, by default, the image part (a mirrored sink above the ground
@@ -154,10 +154,18 @@ class FiniteLineSolution:
         assert q_nbhes[0:step].shape == (step, n_bhes), "q_nbhes shape must be 2D"
 
         if self.aggregation:
-            self._fold_loads(q_nbhes, step)
-            dT[:] = (
-                self._cell_load.reshape(-1) @ self._cell_response.reshape(-1, n_bhes)
-            )[:, None] * const
+            # the penalty depends only on past loads: repeated Picard calls reuse it
+            if step != self._n_added:
+                self._add_loads(q_nbhes, step)
+                # cell (a, b] in steps of age holds the loads q[step - b : step - a]
+                S = self._load_sum
+                newest = np.maximum(step - self._cell_edges[:-1], 0)
+                oldest = np.maximum(step - self._cell_edges[1:], 0)
+                cell_mean = (S[newest] - S[oldest]) / self._cell_width[:, None]
+                self._penalty = (
+                    cell_mean.reshape(-1) @ self._cell_response.reshape(-1, n_bhes)
+                ) * const
+            dT[:] = self._penalty[:, None]
             return dT
 
         # q[t] pairs with dR[step - 1 - t]: reverse q and flatten (t, i) on both sides
@@ -181,28 +189,27 @@ class FiniteLineSolution:
         widths = 2 ** (np.arange(n_levels * self.N_CELLS) // self.N_CELLS)
         n_cells = int(np.searchsorted(np.cumsum(widths), self.n_steps)) + 1
         self._cell_width = widths[:n_cells].astype(np.float64)
-        edges = np.concatenate(([0.0], np.cumsum(self._cell_width))) * dt
+        self._cell_edges = np.concatenate(([0], np.cumsum(widths[:n_cells])))  # in steps
 
         self._cell_response = np.empty((n_cells, n_bhes, n_bhes), dtype=np.float64)
-        self._fill_responses(self._cell_response, edges[:-1], edges[1:])
-        self._reset_cells()
+        self._fill_responses(
+            self._cell_response, self._cell_edges[:-1] * dt, self._cell_edges[1:] * dt
+        )
+        # running sum of the past loads: _load_sum[t] = q[0] + ... + q[t-1]
+        self._load_sum = np.zeros((self.n_steps + 1, n_bhes), dtype=np.float64)
+        self._n_added = 0  # loads q[0 : _n_added] are in the running sum
 
-    def _reset_cells(self) -> None:
-        n_bhes = self.physicalmodel.fieldinput.n_bhes
-        self._cell_load = np.zeros((len(self._cell_width), n_bhes), dtype=np.float64)
-        self._n_folded = 0  # loads q[0 : _n_folded] are in the cells
-
-    def _fold_loads(self, q_nbhes: NDArray, step: int) -> None:
-        """Bring the cells up to the loads ``q[0:step]``, folding in each new
-        past load once; an earlier step rebuilds the cells from step 0."""
-        if step < self._n_folded:
-            self._reset_cells()
-        for q_new in q_nbhes[self._n_folded : step]:
-            # each cell moves one step's worth towards its newer neighbour,
-            # all from the values before the shift
-            newer = np.concatenate((q_new[None, :], self._cell_load[:-1]))
-            self._cell_load += (newer - self._cell_load) / self._cell_width[:, None]
-        self._n_folded = step
+    def _add_loads(self, q_nbhes: NDArray, step: int) -> None:
+        """Bring the running sum up to the loads ``q[0:step]``, adding each new
+        past load once; an earlier step rebuilds it from step 0."""
+        if step == self._n_added + 1:
+            np.add(self._load_sum[step - 1], q_nbhes[step - 1], out=self._load_sum[step])
+            self._n_added = step
+            return
+        start = self._n_added if step >= self._n_added else 0
+        np.cumsum(q_nbhes[start:step], axis=0, out=self._load_sum[start + 1 : step + 1])
+        self._load_sum[start + 1 : step + 1] += self._load_sum[start]
+        self._n_added = step
 
     def _fill_increments(self, out: NDArray) -> None:
         t_end = self.time_hist

@@ -94,9 +94,10 @@ class Simulation:
         ``D = ground_geom.L_sup``. ``False`` uses the real part only. See
         :class:`~carm.thermal_interference.FiniteLineSolution`.
     fls_aggregation : bool
-        ``True`` (default) computes the FLS penalty by load aggregation
-        (Claesson and Javed, 2012): memory and time per step stay roughly
-        constant over the run, and ``fls_cache_dir`` is ignored with a
+        ``True`` (default) computes the FLS penalty by load aggregation, the
+        exact means of the past loads over aggregation cells: the time per
+        step stays roughly constant over the run, the FLS memory grows only
+        with ``n_steps x n_bhes``, and ``fls_cache_dir`` is ignored with a
         warning. ``False`` uses exact full superposition, as before, with
         the FLS cache. Ignored with a single borehole. See
         :class:`~carm.thermal_interference.FiniteLineSolution`.
