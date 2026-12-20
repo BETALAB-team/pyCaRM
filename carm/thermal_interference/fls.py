@@ -80,7 +80,7 @@ class FiniteLineSolution:
     """
     CACHE_FORMAT_VERSION = 3
     N_THETA = 8  # receiver wall points of the continuous mode
-    N_CELLS = 8  # aggregation cells per level
+    N_CELLS = 32  # aggregation cells per level
 
     def __init__(
         self,

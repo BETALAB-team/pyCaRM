@@ -281,7 +281,7 @@ def test_parallel_run_with_fls_aggregation_matches_full_superposition(
 ):
     """Two months of daily steps with loads that change sign: load aggregation
     and full superposition give outlet temperatures within 0.1 mK, and identical
-    ones over the first 8 steps, where every aggregation cell is one step wide."""
+    ones over the first 32 steps, where every aggregation cell is one step wide."""
     monkeypatch.chdir(tmp_path)
     n_steps = 60
     days = np.arange(n_steps)
@@ -305,7 +305,7 @@ def test_parallel_run_with_fls_aggregation_matches_full_superposition(
 
     aggregated, full = outlet(True), outlet(False)
 
-    np.testing.assert_array_equal(aggregated[:8], full[:8])
+    np.testing.assert_array_equal(aggregated[:32], full[:32])
     np.testing.assert_allclose(aggregated, full, rtol=0.0, atol=1e-4)
 
 

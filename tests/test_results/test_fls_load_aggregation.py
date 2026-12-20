@@ -94,10 +94,10 @@ def fls_pair(request, three_borehole_model):
     )
 
 
-def test_first_eight_steps_equal_full_superposition(fls_pair, q_nbhes):
-    """Level-1 cells are one step wide: the 8 most recent loads are never averaged."""
+def test_first_32_steps_equal_full_superposition(fls_pair, q_nbhes):
+    """Level-1 cells are one step wide: the 32 most recent loads are never averaged."""
     agg, full = fls_pair
-    for step in range(1, 9):
+    for step in range(1, 33):
         np.testing.assert_allclose(
             agg._compute_delta_t(q_nbhes, step), full._compute_delta_t(q_nbhes, step),
             rtol=1e-12, atol=1e-14,
@@ -119,9 +119,7 @@ def test_constant_load_equals_full_superposition_on_cell_edges(fls_pair):
     full superposition up to the integration round-off."""
     agg, full = fls_pair
     q_const = np.tile([10.0, -5.0, 7.0], (N_STEPS, 1))
-    n = FiniteLineSolution.N_CELLS
-    edges = [n * (2**v - 1) for v in range(1, 7)]  # 8, 24, 56, 120, 248, 504
-    for step in edges:
+    for step in (32, 96, 224, 480):  # 32 cells per level, each level twice as wide
         np.testing.assert_allclose(
             agg._compute_delta_t(q_const, step), full._compute_delta_t(q_const, step),
             rtol=1e-8,
