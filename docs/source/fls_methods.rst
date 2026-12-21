@@ -33,17 +33,21 @@ the response at distance :math:`d` and time :math:`t` is
 following Claesson and Javed (2011). This equation is validated against
 pygfunction (Cimmino, 2018) in the test suite.
 
-Limitations
------------
+Where the FLS is applied
+------------------------
 
-The FLS treats each borehole as a line source. Two cases are therefore an
-approximation:
+The FLS is applied on the ground side, at the outer boundary of each
+borehole's ground domain, the equivalent radius :math:`r_{eq}` (see
+`Overview`_). The borehole and the ground up to that radius are solved by
+CaRM. On the boundary, the temperature is the undisturbed Kusuda-Achenbach
+temperature plus the ground temperature change coming from the thermal
+interference, given by the FLS (the *penalty*). At short times the heat has not yet reached
+the boundary, this change is close to zero and the boundary stays at the
+undisturbed temperature.
 
-- **Very short times.** At the first time steps the heat has not yet
-  travelled far from the borehole, and the line-source assumption does not
-  describe this phase accurately.
-- **Helical heat exchangers.** The heat source is a helix, not a line, so
-  the FLS interference between helical boreholes is an approximation.
+Helical heat exchangers are also represented in the FLS as a line along the
+borehole axis. This is an approximation, acceptable because the outer
+boundary is far from the borehole compared with the helix diameter.
 
 Overview
 --------
@@ -177,8 +181,7 @@ Choosing a method
    * - ``"sqrt"``
      - Low — single distance per pair
    * - ``"continuous"``
-     - High — scales with :math:`N_\theta \times n_{BHE}^2 \times n_{cells}`
-       (:math:`n_{steps}` instead of :math:`n_{cells}` with full superposition)
+     - High — scales with :math:`N_\theta \times n_{BHE}^2`
 
 Use ``"sqrt"`` (default) for parametric studies and large fields. Use
 ``"continuous"`` when high accuracy is required and the field is small.
@@ -207,52 +210,12 @@ Load aggregation
 ----------------
 
 By default (``fls_aggregation=True``) the penalty is computed by load
-aggregation: past heat loads are grouped into aggregation cells, the recent
-ones kept separate and the older ones averaged over ever wider cells, with
-the cell layout of Claesson and Javed (2012).
-
-**Cells.** Counting the age of a load in time steps (the load of step
-:math:`n-1` has age 0 at step :math:`n`), cell :math:`c` covers the ages
-:math:`a_c \le k < b_c`. There are 32 cells per level
-(``FiniteLineSolution.N_CELLS``); level :math:`v` (from 1) has cells
-:math:`2^{v-1}` steps wide, and enough levels are created for the cells to
-cover the whole run. The most recent 32 loads are therefore never averaged.
-Ten years of hourly steps (87 600 steps) take 363 cells.
-
-**Response at the cell edges.** The response of a cell is the FLS response
-gained between the times :math:`a_c \Delta t` and :math:`b_c \Delta t`,
-
-.. math::
-
-   \Delta R_{c,ij} = R_{ij}(b_c \Delta t) - R_{ij}(a_c \Delta t),
-
-computed directly as one integral of the FLS equation between the matching
-limits, with the same ``fls_mode`` and ``fls_image``. No per-step increments
-are computed: the responses take :math:`n_{cells} \times n_{BHE}^2` values,
-where :math:`n_{cells}` grows with :math:`\log_2 n_{steps}`.
-
-**Exact cell means.** Each cell holds the exact mean of the past loads
-currently in its age range,
-
-.. math::
-
-   \bar q_{i,c}(n) = \frac{1}{b_c - a_c} \sum_{t = n - b_c}^{n - 1 - a_c} q_i(t)
-   = \frac{S_i(n - a_c) - S_i(n - b_c)}{b_c - a_c},
-   \qquad S_i(t) = \sum_{t' < t} q_i(t'),
-
-loads before the first step counting as zero. The running sum :math:`S` of
-each borehole's past loads is updated once per time step, so every load is
-counted at its true age, in the right cell, until the end of the run. The
-penalty is then
-
-.. math::
-
-   \Delta T_j(n) = \frac{1}{2\pi k L} \sum_c \sum_i \bar q_{i,c}(n)\, \Delta R_{c,ij}.
-
-The full load history is stored; the cells are used only to compute the
-penalty from it. The FLS memory therefore grows with :math:`n_{steps}` only
-through the running sum (:math:`n_{steps} \times n_{BHE}` values), and the
-cost per step stays roughly constant over the run. The only approximation is
+aggregation. The full load history of each borehole is stored, and to
+compute the penalty the past loads are grouped into aggregation cells, with
+the cell layout of Claesson and Javed (2012): the 32 most recent loads are
+kept separate, older ones are averaged over cells that double in width every
+32 cells. The FLS response is then needed only at the cell edges, so the
+time per step stays roughly constant over the run. The only approximation is
 that each load inside a cell is paired with the response of the whole cell
 instead of its own.
 
