@@ -12,9 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Load aggregation for the FLS thermal interference: past heat loads are
   averaged over aggregation cells (the cell layout of Claesson and Javed,
   2012, with exact cell means) and the FLS response is needed only at the
-  cell edges. The FLS memory grows linearly with `n_steps` only through the
-  per-borehole load history, and the time per step stays roughly constant
-  over the run. See the FLS methods page.
+  cell edges, so the time per step stays roughly constant over the run.
 - `Simulation.fls_aggregation` (`FiniteLineSolution` keyword `aggregation`)
   switches load aggregation on or off.
 

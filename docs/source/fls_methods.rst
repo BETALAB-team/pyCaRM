@@ -249,31 +249,39 @@ penalty is then
 
    \Delta T_j(n) = \frac{1}{2\pi k L} \sum_c \sum_i \bar q_{i,c}(n)\, \Delta R_{c,ij}.
 
-The FLS memory grows linearly with :math:`n_{steps}` only through the running
-sum (:math:`n_{steps} \times n_{BHE}` values), and the cost per step stays
-roughly constant over the run.
+The full load history is stored; the cells are used only to compute the
+penalty from it. The FLS memory therefore grows with :math:`n_{steps}` only
+through the running sum (:math:`n_{steps} \times n_{BHE}` values), and the
+cost per step stays roughly constant over the run. The only approximation is
+that each load inside a cell is paired with the response of the whole cell
+instead of its own.
 
-**Relation to Claesson and Javed (2012).** The cells, their responses and
-the penalty sum are their lumped cells, lumped weighting factors and
-aggregated sum. The difference is how the cell loads are updated. Claesson
-and Javed do not keep the load history: at each step they shift every
-lumped load by one step with an energy-conserving rule, which assumes that
-the load leaving a cell equals the cell mean. This smears neighbouring
-loads together (their "time-shift dispersion") and lets loads leak out of
-the last cell. pyCaRM keeps the running sum instead and takes each cell's
-exact mean, so there is no time-shift dispersion; the only approximation
-left is that each load inside a cell is paired with the response of the
-whole cell instead of its own.
+**Accuracy and time.** The figures below compare load aggregation with full
+superposition on a simple field:
+four 100 m boreholes on a 6 m square, ``fls_mode="sqrt"`` with the image
+part, 30 years of hourly steps (262 800 steps), and a heating-dominated
+load with yearly and daily cycles and random noise, peaking at about 4 kW
+per borehole. Only the FLS penalty is computed, without the rest of the
+simulation. Runs of up to 32 steps give exactly the full-superposition
+result.
 
-**Accuracy.** Compared with full superposition, the largest penalty
-difference is about 0.16 % of the peak penalty on a 3-borehole field over ten
-years of hourly steps (0.6 mK) and 0.01 % on a 25-borehole field over one
-year (0.2 mK), and does not grow over the run. Runs of up to 32 steps give
-exactly the full-superposition result. On that ten-year 3-borehole run,
-measured on one machine, the FLS penalty took about 11 µs per step over the
-whole run, against 46 µs in the first year and 830 µs in the last one with
-full superposition, which also spent 24 s computing the increments upfront
-(0.1 s for the cell responses).
+.. figure:: fls_aggregation_accuracy.svg
+   :width: 90%
+
+   Penalty difference between load aggregation and full superposition,
+   largest over the four boreholes and over each day. The largest
+   difference is 0.8 mK, 0.02 % of the peak penalty (3.9 K), and it does
+   not grow over the 30 years.
+
+.. figure:: fls_aggregation_time.svg
+   :width: 90%
+
+   FLS time per step, averaged over each month, measured on one machine.
+   Load aggregation stays at about 12 µs per step; full superposition grows
+   with the length of the history, to 1.8 ms per step in year 30. Over the
+   whole run the penalty took 3 s with load aggregation and 232 s with full
+   superposition, which also spent 71 s computing the increments upfront
+   (0.1 s for the cell responses).
 
 **When to turn it off.** Use ``fls_aggregation=False`` to reproduce results
 from pyCaRM 0.3 and earlier exactly, to read
