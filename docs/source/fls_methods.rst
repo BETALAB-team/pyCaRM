@@ -41,13 +41,10 @@ borehole's ground domain, the equivalent radius :math:`r_{eq}` (see
 `Overview`_). The borehole and the ground up to that radius are solved by
 CaRM. On the boundary, the temperature is the undisturbed Kusuda-Achenbach
 temperature plus the ground temperature change coming from the thermal
-interference, given by the FLS (the *penalty*). At short times the heat has not yet reached
-the boundary, this change is close to zero and the boundary stays at the
-undisturbed temperature.
-
-Helical heat exchangers are also represented in the FLS as a line along the
-borehole axis. This is an approximation, acceptable because the outer
-boundary is far from the borehole compared with the helix diameter.
+interference, given by the FLS (the *penalty*). The penalty includes the
+heat exchanged by the borehole itself and by all the other boreholes. At
+short times this heat has not yet reached the boundary, the penalty is close
+to zero and the boundary stays at the undisturbed temperature.
 
 Overview
 --------
