@@ -251,19 +251,29 @@ penalty is then
 
 The FLS memory grows linearly with :math:`n_{steps}` only through the running
 sum (:math:`n_{steps} \times n_{BHE}` values), and the cost per step stays
-roughly constant over the run. Unlike
-Claesson and Javed's shifting rule, which moves a fraction of each cell's
-mean into the next one, the cell means are not approximated: the only
-approximation is that each load inside a cell is paired with the response
-of the whole cell instead of its own.
+roughly constant over the run.
+
+**Relation to Claesson and Javed (2012).** The cells, their responses and
+the penalty sum are their lumped cells, lumped weighting factors and
+aggregated sum. The difference is how the cell loads are updated. Claesson
+and Javed do not keep the load history: at each step they shift every
+lumped load by one step with an energy-conserving rule, which assumes that
+the load leaving a cell equals the cell mean. This smears neighbouring
+loads together (their "time-shift dispersion") and lets loads leak out of
+the last cell. pyCaRM keeps the running sum instead and takes each cell's
+exact mean, so there is no time-shift dispersion; the only approximation
+left is that each load inside a cell is paired with the response of the
+whole cell instead of its own.
 
 **Accuracy.** Compared with full superposition, the largest penalty
 difference is about 0.16 % of the peak penalty on a 3-borehole field over ten
 years of hourly steps (0.6 mK) and 0.01 % on a 25-borehole field over one
 year (0.2 mK), and does not grow over the run. Runs of up to 32 steps give
-exactly the full-superposition result. On that ten-year 3-borehole run, the
-FLS penalty took about 15 µs per step, against 57 µs in the first year and
-838 µs in the last one, plus two minutes of setup, with full superposition.
+exactly the full-superposition result. On that ten-year 3-borehole run,
+measured on one machine, the FLS penalty took about 11 µs per step over the
+whole run, against 46 µs in the first year and 830 µs in the last one with
+full superposition, which also spent 24 s computing the increments upfront
+(0.1 s for the cell responses).
 
 **When to turn it off.** Use ``fls_aggregation=False`` to reproduce results
 from pyCaRM 0.3 and earlier exactly, to read

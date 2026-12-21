@@ -59,7 +59,7 @@ See :doc:`fls_methods`.
   ASHRAE Transactions, 117(2), 279–288.
 
 - Claesson, J., Javed, S. (2012). *A load-aggregation method to calculate extraction
-  temperatures of borehole heat exchangers.* ASHRAE Transactions, 118(1).
+  temperatures of borehole heat exchangers.* ASHRAE Transactions, 118(1), 530–539.
   (Cell layout of load aggregation.)
 
 - Cimmino, M. (2018). *pygfunction: an open-source toolbox for the evaluation of
