@@ -405,7 +405,7 @@ def test_series_heat_flux_rejection_gives_positive_q_ground(
 # Disk-backed T_history (run(history_path=...))
 # ============================================================
 
-def _heat_flux_sim(model, env_props, env_series, groups):
+def _heat_flux_sim(model, env_props, env_series, groups, **kwargs):
     n_rows = 1 if groups is not None else 2
     return Simulation(
         model=model, envprops=env_props, envinput=env_series,
@@ -415,6 +415,7 @@ def _heat_flux_sim(model, env_props, env_series, groups):
             Q_buildings=np.full(N_STEPS, -1000.0, dtype=np.float64),
             T_supply=np.full(N_STEPS, 7.0, dtype=np.float64),
         ),
+        **kwargs,
     )
 
 
@@ -487,13 +488,29 @@ def test_memory_check_raises_before_first_step(
     """A history that does not fit in the free RAM stops the run before step 0,
     with a message that points at history_path."""
     monkeypatch.chdir(tmp_path)
-    sim = _heat_flux_sim(two_bhe_series_model, env_props, env_series, {0: [0, 1]})
+    sim = _heat_flux_sim(
+        two_bhe_series_model, env_props, env_series, {0: [0, 1]}, fls_aggregation=False
+    )
     _mock_available(monkeypatch, 1)
 
     with pytest.raises(MemoryError, match="history_path") as err:
         sim.run(series=True)
     assert "fls_cache_dir" in str(err.value)  # increments are in RAM here
     assert not hasattr(sim, "q_nbhes")  # the run never started
+
+
+def test_memory_check_skips_fls_advice_with_aggregation(
+    two_bhe_series_model, env_props, env_series, tmp_path, monkeypatch
+):
+    """Load aggregation holds no FLS increments, so the message does not
+    suggest fls_cache_dir."""
+    monkeypatch.chdir(tmp_path)
+    sim = _heat_flux_sim(two_bhe_series_model, env_props, env_series, {0: [0, 1]})
+    _mock_available(monkeypatch, 1)
+
+    with pytest.raises(MemoryError, match="history_path") as err:
+        sim.run(series=True)
+    assert "fls_cache_dir" not in str(err.value)
 
 
 def test_memory_check_passes_with_history_on_disk(

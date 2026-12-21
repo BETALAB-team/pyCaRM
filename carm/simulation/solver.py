@@ -88,10 +88,20 @@ class Simulation:
         ``None`` (default) keeps them in memory and saves nothing. When set,
         any later simulation of the same borefield (same geometry, ground
         properties and time step) reuses the saved file instead of
-        recomputing it. See :class:`~carm.thermal_interference.FiniteLineSolution`.
+        recomputing it. Only used with ``fls_aggregation=False``: with load
+        aggregation it is ignored with a warning. See
+        :class:`~carm.thermal_interference.FiniteLineSolution`.
     fls_image : bool
         ``True`` (default) adds the FLS image part. The BHE top is buried at
         ``D = ground_geom.L_sup``. ``False`` uses the real part only. See
+        :class:`~carm.thermal_interference.FiniteLineSolution`.
+    fls_aggregation : bool
+        ``True`` (default) computes the FLS penalty by load aggregation, the
+        exact means of the past loads over aggregation cells: the time per
+        step stays roughly constant over the run, the FLS memory grows only
+        with ``n_steps x n_bhes``, and ``fls_cache_dir`` is ignored with a
+        warning. ``False`` uses exact full superposition, as before, with
+        the FLS cache. Ignored with a single borehole. See
         :class:`~carm.thermal_interference.FiniteLineSolution`.
     env : ExternalEnvironment
         Assembled external environment, built at construction time.
@@ -160,6 +170,7 @@ class Simulation:
     groups: Dict | None = None
     fls_cache_dir: str | Path | None = None
     fls_image: bool = True
+    fls_aggregation: bool = True
     T_sup_kusuda: NDArray[np.float64] = field(init=False)
     T_middle_kusuda: NDArray[np.float64] = field(init=False)
     T_inf_kusuda: NDArray[np.float64] = field(init=False)
@@ -332,6 +343,7 @@ class Simulation:
                 time_hist=time_hist,
                 fls_mode=self.fls_mode,
                 fls_image=self.fls_image,
+                aggregation=self.fls_aggregation,
                 cache_dir=self.fls_cache_dir,
             )
 
@@ -381,11 +393,12 @@ class Simulation:
         MemoryError
             Before the first step, if ``T_history`` (float64, held in RAM when
             ``history_path`` is ``None``) is larger than the available memory
-            (``psutil.virtual_memory().available``). The FLS increments are
-            already allocated when ``run`` starts, so they are already out of
-            the available memory. The message names the sizes and suggests
-            ``history_path=``, and ``fls_cache_dir=`` when the increments are
-            held in RAM.
+            (``psutil.virtual_memory().available``). With
+            ``fls_aggregation=False`` the FLS increments are already allocated
+            when ``run`` starts, so they are already out of the available
+            memory. The message names the sizes and suggests
+            ``history_path=``, and ``fls_cache_dir=`` when full superposition
+            holds the increments in RAM.
 
         Examples
         --------
@@ -627,7 +640,7 @@ class Simulation:
             return
         gib = 1024**3
         history_bytes = int(np.prod(self._history_shape())) * np.dtype(np.float64).itemsize
-        # the FLS increments are already allocated, so available excludes them
+        # under full superposition the FLS increments are already allocated, so available excludes them
         available = psutil.virtual_memory().available
         if history_bytes <= available:
             return
@@ -637,7 +650,11 @@ class Simulation:
             f"{available / gib:.2f} GiB are available. Pass history_path= to run() "
             f"to write it to a float32 .npy on disk instead."
         )
-        if self.fls is not None and not isinstance(self.fls._response_increments, np.memmap):
+        if (
+            self.fls is not None
+            and not self.fls.aggregation
+            and not isinstance(self.fls._response_increments, np.memmap)
+        ):
             fls_bytes = self.fls._response_increments.nbytes
             message += (
                 f" The FLS increments already hold {fls_bytes / gib:.2f} GiB in RAM: "

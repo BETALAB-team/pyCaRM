@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Load aggregation for the FLS thermal interference: past heat loads are
+  averaged over aggregation cells (the cell layout of Claesson and Javed,
+  2012, with exact cell means) and the FLS response is needed only at the
+  cell edges, so the time per step stays roughly constant over the run.
+- `Simulation.fls_aggregation` (`FiniteLineSolution` keyword `aggregation`)
+  switches load aggregation on or off.
+
+### Changed
+
+- Load aggregation is on by default. Multi-borehole results change slightly
+  (well below 1 % of the FLS penalty); `fls_aggregation=False` gives the
+  previous full-superposition results exactly. Single-borehole runs are
+  unaffected.
+- `fls_cache_dir` and `FiniteLineSolution.response_matrix` only serve full
+  superposition: with load aggregation on, the cache is ignored with a
+  warning and `response_matrix` raises an error.
+
 ## [0.3.0] - 2026-12-18
 
 ### Changed

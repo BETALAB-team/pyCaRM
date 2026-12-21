@@ -58,6 +58,10 @@ See :doc:`fls_methods`.
   temperatures for time-scales from minutes to decades.*
   ASHRAE Transactions, 117(2), 279–288.
 
+- Claesson, J., Javed, S. (2012). *A load-aggregation method to calculate extraction
+  temperatures of borehole heat exchangers.* ASHRAE Transactions, 118(1), 530–539.
+  (Cell layout of load aggregation.)
+
 - Cimmino, M. (2018). *pygfunction: an open-source toolbox for the evaluation of
   thermal response factors for geothermal borehole fields.*
   Proceedings of eSim 2018, Montréal, Canada, 492–501.

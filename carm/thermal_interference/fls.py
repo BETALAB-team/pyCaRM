@@ -4,7 +4,9 @@ Finite Line Source (FLS) module.
 
 Computes the far-field thermal response of the borehole field using the
 Finite Line Source analytical model. Handles both single and multi-borehole
-configurations via precomputed response increments and a superposition scheme.
+configurations, superposing the heat load history either by load aggregation
+(exact means of the past loads over the cells of Claesson and Javed, 2012) or by
+full superposition of precomputed response increments.
 
 The FLS uses the real part (the borehole as a line source in an infinite
 medium) and, by default, the image part (a mirrored sink above the ground
@@ -22,6 +24,7 @@ import hashlib
 import json
 import os
 import traceback
+import warnings
 import numpy as np
 from scipy.special import erf
 from scipy.integrate import quad_vec
@@ -31,9 +34,12 @@ class FiniteLineSolution:
     """
     Finite Line Source thermal response for a borehole field.
 
-    Computes the FLS response increments once, at construction, and at each
-    time step superposes them over the heat load history to get the
-    borehole wall temperature perturbation. The method is described in
+    Computes the FLS response once, at construction, and at each time step
+    superposes it over the heat load history to get the penalty, the
+    borehole wall temperature change due to the field. With ``aggregation`` (default) past loads are
+    averaged over aggregation cells and the response is needed only at the
+    cell edges; without it every past load is paired with its own response
+    increment (full superposition). The method is described in
     :doc:`fls_methods`.
 
     Parameters
@@ -50,9 +56,14 @@ class FiniteLineSolution:
     fls_image : bool
         ``True`` (default) adds the image part, so the FLS perturbation is
         zero at the ground surface. ``False`` uses the real part only.
+    aggregation : bool
+        ``True`` (default) computes the penalty by load aggregation, with
+        ``N_CELLS`` cells per level. ``False`` uses full superposition. Both
+        need a uniform time grid.
     cache_dir : str, Path or None
-        Folder where the increments are saved and reused. ``None`` (default)
-        keeps them in memory and saves nothing.
+        Folder where the full-superposition increments are saved and reused.
+        ``None`` (default) keeps them in memory and saves nothing. Ignored,
+        with a warning, when ``aggregation`` is on.
 
     Attributes
     ----------
@@ -64,10 +75,12 @@ class FiniteLineSolution:
         Cumulative simulation times [s], shape (n_steps,).
     response_matrix : NDArray
         Cumulative FLS response, shape (n_steps + 1, n_bhes, n_bhes), rebuilt
-        from the increments on each access. Not used by the solver.
+        from the increments on each access. Not used by the solver, and only
+        available with ``aggregation=False``.
     """
     CACHE_FORMAT_VERSION = 3
     N_THETA = 8  # receiver wall points of the continuous mode
+    N_CELLS = 32  # aggregation cells per level
 
     def __init__(
         self,
@@ -77,6 +90,7 @@ class FiniteLineSolution:
         time_hist: NDArray,
         fls_mode: str = "sqrt",
         fls_image: bool = True,
+        aggregation: bool = True,
         cache_dir: str | Path | None = None,
     ) -> None:
 
@@ -85,9 +99,19 @@ class FiniteLineSolution:
         self.time_hist = time_hist
         self.fls_mode = fls_mode
         self.fls_image = fls_image
+        self.aggregation = aggregation
 
         n_bhes = self.physicalmodel.fieldinput.n_bhes
-        if cache_dir is None:
+        if aggregation:
+            if cache_dir is not None:
+                warnings.warn(
+                    "fls_cache_dir is ignored with load aggregation: the FLS cache only "
+                    "stores the increments of full superposition (fls_aggregation=False).",
+                    UserWarning,
+                    stacklevel=2,
+                )
+            self._build_cells()
+        elif cache_dir is None:
             self._response_increments: NDArray = np.empty(
                 (n_steps, n_bhes, n_bhes), dtype=np.float64
             )
@@ -97,6 +121,12 @@ class FiniteLineSolution:
 
     @property
     def response_matrix(self) -> NDArray:
+        if self.aggregation:
+            raise RuntimeError(
+                "response_matrix is rebuilt from the full-superposition increments, which "
+                "load aggregation does not compute: use fls_aggregation=False on Simulation "
+                "(aggregation=False on FiniteLineSolution)."
+            )
         dR = self._response_increments
         response_matrix = np.zeros((dR.shape[0] + 1, *dR.shape[1:]), dtype=np.float64)
         np.cumsum(dR, axis=0, out=response_matrix[1:])
@@ -123,6 +153,21 @@ class FiniteLineSolution:
 
         assert q_nbhes[0:step].shape == (step, n_bhes), "q_nbhes shape must be 2D"
 
+        if self.aggregation:
+            # the penalty depends only on past loads: repeated Picard calls reuse it
+            if step != self._n_added:
+                self._add_loads(q_nbhes, step)
+                # cell (a, b] in steps of age holds the loads q[step - b : step - a]
+                S = self._load_sum
+                newest = np.maximum(step - self._cell_edges[:-1], 0)
+                oldest = np.maximum(step - self._cell_edges[1:], 0)
+                cell_mean = (S[newest] - S[oldest]) / self._cell_width[:, None]
+                self._penalty = (
+                    cell_mean.reshape(-1) @ self._cell_response.reshape(-1, n_bhes)
+                ) * const
+            dT[:] = self._penalty[:, None]
+            return dT
+
         # q[t] pairs with dR[step - 1 - t]: reverse q and flatten (t, i) on both sides
         dT_j = (
             q_nbhes[step - 1 :: -1].reshape(-1)
@@ -132,19 +177,64 @@ class FiniteLineSolution:
 
         return dT
 
-    def _fill_increments(self, out: NDArray) -> None:
-        if self.fls_mode == "sqrt":
-            self._fill_increments_sqrt(out)
-        else:
-            self._fill_increments_continuous(out)
+    def _build_cells(self) -> None:
+        """Aggregation cells covering the whole run, newest first: ``N_CELLS``
+        per level, level ``v`` cells ``2**(v-1)`` steps wide, the last level
+        cut once the run is covered. The response of each cell is computed
+        between its edges."""
+        dt = self._uniform_dt()
+        n_bhes = self.physicalmodel.fieldinput.n_bhes
 
-    def _cache_key_inputs(self) -> dict:
-        """Everything the increments depend on, as JSON-serialisable values."""
+        n_levels = max(int(self.n_steps).bit_length(), 1)  # 2**n_levels > n_steps: enough
+        widths = 2 ** (np.arange(n_levels * self.N_CELLS) // self.N_CELLS)
+        n_cells = int(np.searchsorted(np.cumsum(widths), self.n_steps)) + 1
+        self._cell_width = widths[:n_cells].astype(np.float64)
+        self._cell_edges = np.concatenate(([0], np.cumsum(widths[:n_cells])))  # in steps
+
+        self._cell_response = np.empty((n_cells, n_bhes, n_bhes), dtype=np.float64)
+        self._fill_responses(
+            self._cell_response, self._cell_edges[:-1] * dt, self._cell_edges[1:] * dt
+        )
+        # running sum of the past loads: _load_sum[t] = q[0] + ... + q[t-1]
+        self._load_sum = np.zeros((self.n_steps + 1, n_bhes), dtype=np.float64)
+        self._n_added = 0  # loads q[0 : _n_added] are in the running sum
+
+    def _add_loads(self, q_nbhes: NDArray, step: int) -> None:
+        """Bring the running sum up to the loads ``q[0:step]``, adding each new
+        past load once; an earlier step rebuilds it from step 0."""
+        if step == self._n_added + 1:
+            np.add(self._load_sum[step - 1], q_nbhes[step - 1], out=self._load_sum[step])
+            self._n_added = step
+            return
+        start = self._n_added if step >= self._n_added else 0
+        np.cumsum(q_nbhes[start:step], axis=0, out=self._load_sum[start + 1 : step + 1])
+        self._load_sum[start + 1 : step + 1] += self._load_sum[start]
+        self._n_added = step
+
+    def _fill_increments(self, out: NDArray) -> None:
+        t_end = self.time_hist
+        t_start = np.concatenate(([0.0], t_end[:-1]))
+        self._fill_responses(out, t_start, t_end)
+
+    def _fill_responses(self, out: NDArray, t_start: NDArray, t_end: NDArray) -> None:
+        """FLS response gained between ``t_start[k]`` and ``t_end[k]``, into ``out[k]``."""
+        if self.fls_mode == "sqrt":
+            self._fill_responses_sqrt(out, t_start, t_end)
+        else:
+            self._fill_responses_continuous(out, t_start, t_end)
+
+    def _uniform_dt(self) -> float:
         dt = float(self.time_hist[0])
         if not np.allclose(np.diff(self.time_hist), dt, rtol=1e-9, atol=0.0):
             raise ValueError(
-                "The FLS increments cache needs a uniform time grid (time_hist = dt, 2 dt, ...)"
+                "The FLS increments cache and load aggregation need a uniform time grid "
+                "(time_hist = dt, 2 dt, ...)"
             )
+        return dt
+
+    def _cache_key_inputs(self) -> dict:
+        """Everything the increments depend on, as JSON-serialisable values."""
+        dt = self._uniform_dt()
         ground = self.physicalmodel.ground[0]
         n_bhes = self.physicalmodel.fieldinput.n_bhes
         return {
@@ -236,34 +326,34 @@ class FiniteLineSolution:
 
         return func
 
-    def _fill_increments_sqrt(self, out: NDArray) -> None:
-        # ground properties
+    def _s_limits(self, t_start: NDArray, t_end: NDArray) -> tuple[NDArray, NDArray]:
+        """Integration limits in ``s`` for the times ``t_start < t_end``
+        (``t_start = 0`` gives an infinite upper limit)."""
         k_mean = self.physicalmodel.ground[0].k_mean
         cp_mean = self.physicalmodel.ground[0].cp_mean
         rho_mean = self.physicalmodel.ground[0].rho_mean
         alpha_mean = k_mean / (rho_mean * cp_mean)
 
+        with np.errstate(divide="ignore"):
+            return 1 / np.sqrt(4 * alpha_mean * t_end), 1 / np.sqrt(4 * alpha_mean * t_start)
+
+    def _fill_responses_sqrt(self, out: NDArray, t_start: NDArray, t_end: NDArray) -> None:
         # ground perforation
         L = self.physicalmodel.ground_geom.L
 
         # distance matrix squared
         d = self.physicalmodel.field._distance_matrix
 
-        a = 1 / np.sqrt(4 * alpha_mean * self.time_hist)
-        b = np.concatenate(([np.inf], a[:-1]))
+        a, b = self._s_limits(t_start, t_end)
 
         func = self._integrand(d)
 
         for k, (a_k, b_k) in enumerate(zip(a, b)):
             out[k] = 1 / L * quad_vec(func, a_k, b_k)[0]
 
-    def _fill_increments_continuous(self, out: NDArray) -> None:
-        # ground properties
-        k_mean = self.physicalmodel.ground[0].k_mean
-        cp_mean = self.physicalmodel.ground[0].cp_mean
-        rho_mean = self.physicalmodel.ground[0].rho_mean
-        alpha_mean = k_mean / (rho_mean * cp_mean)
-
+    def _fill_responses_continuous(
+        self, out: NDArray, t_start: NDArray, t_end: NDArray
+    ) -> None:
         # ground perforation
         L = self.physicalmodel.ground_geom.L
 
@@ -276,8 +366,7 @@ class FiniteLineSolution:
         rb = self.physicalmodel.borehole.D0 / 2.0
         n_theta = self.N_THETA
 
-        a = 1 / np.sqrt(4 * alpha_mean * self.time_hist)
-        b = np.concatenate(([np.inf], a[:-1]))
+        a, b = self._s_limits(t_start, t_end)
 
         theta = np.linspace(0, 2 * np.pi, n_theta, endpoint=False)
 

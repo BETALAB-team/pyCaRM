@@ -1,8 +1,8 @@
 FLS Calculation Methods
 =======================
 
-pyCaRM precomputes a thermal response matrix using the Finite Line Source (FLS)
-analytical model, with its real part and, by default, its image part (see
+pyCaRM computes the thermal interference between boreholes with the Finite Line
+Source (FLS) analytical model, with its real part and, by default, its image part (see
 `Real and image parts`_). Two methods are available to evaluate the effective distance
 between boreholes, controlled by the ``fls_mode`` parameter of
 :class:`~carm.simulation.Simulation`.
@@ -33,17 +33,18 @@ the response at distance :math:`d` and time :math:`t` is
 following Claesson and Javed (2011). This equation is validated against
 pygfunction (Cimmino, 2018) in the test suite.
 
-Limitations
------------
+Where the FLS is applied
+------------------------
 
-The FLS treats each borehole as a line source. Two cases are therefore an
-approximation:
-
-- **Very short times.** At the first time steps the heat has not yet
-  travelled far from the borehole, and the line-source assumption does not
-  describe this phase accurately.
-- **Helical heat exchangers.** The heat source is a helix, not a line, so
-  the FLS interference between helical boreholes is an approximation.
+The FLS is applied on the ground side, at the outer boundary of each
+borehole's ground domain, the equivalent radius :math:`r_{eq}` (see
+`Overview`_). The borehole and the ground up to that radius are solved by
+CaRM. On the boundary, the temperature is the undisturbed Kusuda-Achenbach
+temperature plus the ground temperature change coming from the thermal
+interference, given by the FLS (the *penalty*). The penalty includes the
+heat exchanged by the borehole itself and by all the other boreholes. At
+short times this heat has not yet reached the boundary, the penalty is close
+to zero and the boundary stays at the undisturbed temperature.
 
 Overview
 --------
@@ -177,35 +178,93 @@ Choosing a method
    * - ``"sqrt"``
      - Low — single distance per pair
    * - ``"continuous"``
-     - High — scales with :math:`N_\theta \times n_{BHE}^2 \times n_{steps}`
+     - High — scales with :math:`N_\theta \times n_{BHE}^2`
 
 Use ``"sqrt"`` (default) for parametric studies and large fields. Use
 ``"continuous"`` when high accuracy is required and the field is small.
 
-Load superposition
+Full superposition
 ------------------
 
-Both methods store only the response increments
+With ``fls_aggregation=False`` on :class:`~carm.simulation.Simulation`, both
+methods store the response increments
 :math:`\Delta R_k = R_{k+1} - R_k` (the FLS integral over each time step),
-computed once when the simulation is built. At step :math:`n` the wall
-temperature penalty of borehole :math:`j` is the superposition of the whole
-heat history,
+computed once when the simulation is built. At step :math:`n` the penalty at
+receiver borehole :math:`j` is the superposition of the whole heat history of
+the source boreholes :math:`i`,
 
 .. math::
 
    \Delta T_j(n) = \frac{1}{2\pi k L} \sum_{t=0}^{n-1} \sum_i q_i(t)\, \Delta R_{n-1-t,\, ij}
 
-evaluated as one matrix-vector product per step.
+evaluated as one matrix-vector product per step. Both the stored increments
+(one :math:`n_{BHE} \times n_{BHE}` matrix per time step) and the work per
+step grow with the length of the run: ten years of hourly steps for a
+100-borehole field need several GB of increments, and the last steps are
+more than ten times slower than the first ones.
+
+Load aggregation
+----------------
+
+By default (``fls_aggregation=True``) the penalty is computed by load
+aggregation. The full load history of each borehole is stored, and to
+compute the penalty the past loads are grouped into aggregation cells, with
+the cell layout of Claesson and Javed (2012): the 32 most recent loads are
+kept separate, older ones are averaged over cells that double in width every
+32 cells. The FLS response is then needed only at the cell edges, so the
+time per step stays roughly constant over the run. The only approximation is
+that each load inside a cell is paired with the response of the whole cell
+instead of its own.
+
+**Accuracy and time.** The figures below compare load aggregation with full
+superposition on a simple field:
+four 100 m boreholes on a 6 m square, ``fls_mode="sqrt"`` with the image
+part, 30 years of hourly steps (262 800 steps), and a heating-dominated
+load with yearly and daily cycles and random noise, peaking at about 4 kW
+per borehole. Only the FLS penalty is computed, without the rest of the
+simulation. Runs of up to 32 steps give exactly the full-superposition
+result.
+
+.. figure:: fls_aggregation_accuracy.svg
+   :width: 90%
+
+   Penalty difference between load aggregation and full superposition,
+   largest over the four boreholes and over each day. The largest
+   difference is 0.8 mK, 0.02 % of the peak penalty (3.9 K), and it does
+   not grow over the 30 years.
+
+.. figure:: fls_aggregation_time.svg
+   :width: 90%
+
+   FLS time per step, averaged over each month, measured on one machine.
+   Load aggregation stays at about 12 µs per step; full superposition grows
+   with the length of the history, to 1.8 ms per step in year 30. Over the
+   whole run the penalty took 3 s with load aggregation and 232 s with full
+   superposition, which also spent 71 s computing the increments upfront
+   (0.1 s for the cell responses).
+
+The whole simulation of the same field over the same 30 years (mesh of
+``examples/SingleUtube_multi_parallel.py``, seasonal inlet temperature,
+mass flow of 0.1657 kg/s per borehole) took 202 s with load aggregation and
+515 s with full superposition, 77 s of which to build the simulation. The
+outlet fluid temperatures of the two runs differ by at most 0.09 mK.
+
+**When to turn it off.** Use ``fls_aggregation=False`` to reproduce results
+from pyCaRM 0.3 and earlier exactly, to read
+``FiniteLineSolution.response_matrix`` (rebuilt from the per-step increments,
+which load aggregation does not compute), or to reuse the response cache
+below. Single-borehole runs have no FLS and ignore the switch.
 
 Response cache
 --------------
 
-The increments can be stored on disk with the ``fls_cache_dir`` parameter of
+With full superposition (``fls_aggregation=False``), the increments can be
+stored on disk with the ``fls_cache_dir`` parameter of
 :class:`~carm.simulation.Simulation`:
 
 .. code-block:: python
 
-    simulation = Simulation(..., fls_cache_dir="fls_cache")
+    simulation = Simulation(..., fls_aggregation=False, fls_cache_dir="fls_cache")
 
 The increments are saved in that folder as a ``.npy`` file, with a ``.json``
 file listing the inputs they were computed from (``fls_mode``, ``fls_image``,
@@ -214,4 +273,5 @@ later simulation of the same field pointing at the same folder reads them
 instead of computing them again; flows, temperatures and weather can differ.
 A file from a longer run also serves a shorter one. The time step must be
 constant. ``None`` (default) keeps the increments in memory and writes
-nothing.
+nothing. With load aggregation on, ``fls_cache_dir`` is ignored with a
+warning: the cell responses take seconds to compute and are not cached.
