@@ -88,7 +88,9 @@ class Simulation:
         ``None`` (default) keeps them in memory and saves nothing. When set,
         any later simulation of the same borefield (same geometry, ground
         properties and time step) reuses the saved file instead of
-        recomputing it. See :class:`~carm.thermal_interference.FiniteLineSolution`.
+        recomputing it. Only used with ``fls_aggregation=False``: with load
+        aggregation it is ignored with a warning. See
+        :class:`~carm.thermal_interference.FiniteLineSolution`.
     fls_image : bool
         ``True`` (default) adds the FLS image part. The BHE top is buried at
         ``D = ground_geom.L_sup``. ``False`` uses the real part only. See
