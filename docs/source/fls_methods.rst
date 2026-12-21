@@ -283,6 +283,12 @@ result.
    superposition, which also spent 71 s computing the increments upfront
    (0.1 s for the cell responses).
 
+The whole simulation of the same field over the same 30 years (mesh of
+``examples/SingleUtube_multi_parallel.py``, seasonal inlet temperature,
+mass flow of 0.1657 kg/s per borehole) took 202 s with load aggregation and
+515 s with full superposition, 77 s of which to build the simulation. The
+outlet fluid temperatures of the two runs differ by at most 0.09 mK.
+
 **When to turn it off.** Use ``fls_aggregation=False`` to reproduce results
 from pyCaRM 0.3 and earlier exactly, to read
 ``FiniteLineSolution.response_matrix`` (rebuilt from the per-step increments,
