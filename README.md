@@ -3,6 +3,7 @@
 [![PyPI version](https://img.shields.io/pypi/v/pyCaRM-BHE.svg?cacheSeconds=1)](https://pypi.org/project/pyCaRM-BHE/)
 [![Python versions](https://img.shields.io/pypi/pyversions/pyCaRM-BHE.svg?cacheSeconds=1)](https://pypi.org/project/pyCaRM-BHE/)
 [![CI](https://github.com/BETALAB-team/pyCaRM/actions/workflows/ci.yml/badge.svg)](https://github.com/BETALAB-team/pyCaRM/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/BETALAB-team/pyCaRM/graph/badge.svg)](https://codecov.io/gh/BETALAB-team/pyCaRM)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![PySimHub](https://pysimhub.io/badge.svg)](https://pysimhub.io/projects/pycarm)

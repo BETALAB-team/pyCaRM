@@ -52,6 +52,7 @@ Repository = "https://github.com/BETALAB-team/pyCaRM"
 dev = [
     "pygfunction",
     "pytest",
+    "pytest-cov",
     "pandas",      # only needed by examples/Excel_input.py and the test suite
     "openpyxl",    # excel engine for the pandas round-trip in that example
 ]
@@ -71,6 +72,9 @@ addopts = "-v"
 filterwarnings = [
     "ignore::DeprecationWarning",
 ]
+
+[tool.coverage.run]
+source = ["carm"]
 
 [tool.setuptools.packages.find]
 where = ["."]
