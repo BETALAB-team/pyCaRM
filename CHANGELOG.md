@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Progress messages go through the standard `logging` module (logger
+  `carm.simulation.solver`) instead of `print`, so they are hidden unless the
+  application turns logging on: running time and saved-results path at INFO,
+  the per-step Picard line of `HeatFluxMode` runs at DEBUG.
+- `T_ext`/`SolarRad` series longer than `n_steps` now raise a `UserWarning`
+  instead of printing a message.
+
+### Added
+
+- A warning is logged when a Picard step reaches the iteration limit without
+  converging.
+
+### Removed
+
+- The per-solve linear-system residual check, which re-verified the direct
+  solver on every Picard iteration.
+
 ## [0.4.0] - 2026-12-22
 
 ### Added

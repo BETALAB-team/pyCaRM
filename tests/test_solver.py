@@ -289,6 +289,22 @@ def test_envinput_shorter_than_n_steps_raises(model_single, env_props):
         )
 
 
+def test_envinput_longer_than_n_steps_warns(model_single, env_props):
+    T_ext = np.full(N_STEPS + 1, 10.0, dtype=np.float64)
+    solar_rad = np.full(N_STEPS + 1, 200.0, dtype=np.float64)
+    env_series_long = EnvironmentalTimeSeries.from_array(13.0, T_ext, solar_rad)
+
+    mw_tot = np.full((1, N_STEPS), 0.2, dtype=np.float64)
+    Tf1 = np.full((1, N_STEPS), 2.0, dtype=np.float64)
+    with pytest.warns(UserWarning, match="the first n_steps values are used") as record:
+        Simulation(
+            model=model_single, envprops=env_props, envinput=env_series_long,
+            timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=Tf1,
+        )
+    # stacklevel points the warning at the caller's line, not at solver.py
+    assert record[0].filename == __file__
+
+
 # ============================================================
 # Simulation — water_input / soil moisture
 # ============================================================

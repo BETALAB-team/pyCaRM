@@ -32,8 +32,12 @@ from datetime import datetime
 
 import time
 import copy
+import logging
+import warnings
 import numpy as np
 import psutil
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -253,8 +257,10 @@ class Simulation:
             len(self.envinput.T_ext) > self.n_steps
             or len(self.envinput.SolarRad) > self.n_steps
         ):
-            print(
-                "T_ext and SolarRad lengths > n_steps, the first n_steps values are used"
+            warnings.warn(
+                "T_ext and SolarRad lengths > n_steps, the first n_steps values are used",
+                UserWarning,
+                stacklevel=3,
             )
 
         if self.envinput.water_input is not None:
@@ -468,7 +474,7 @@ class Simulation:
         the tuple returned by ``PhysicalModel._get_temperatures``); and
         solves for the new borehole state.
         """
-        A, lu = self._factorizations.get(j, mw, adiabatic)
+        _, lu = self._factorizations.get(j, mw, adiabatic)
 
         T_borehole_old, T_ground_old, T_ground_sup_old, T_ground_inf_old, Ts_old = (
             old_state
@@ -498,9 +504,6 @@ class Simulation:
         T_new_j = lu.solve(b)
 
         assert np.all(np.isfinite(T_new_j)), "T_new is not finite"
-
-        r = A @ T_new_j - b
-        assert np.max(np.abs(r)) < 1e-6
 
         return T_new_j
 
@@ -613,9 +616,25 @@ class Simulation:
                 err = 0.0
                 break
 
+        if err > maxerr:
+            logger.warning(
+                "Picard step %d did not converge in %d iterations (residual %.1f W)",
+                step,
+                Niter,
+                err,
+            )
+
         if self.heat_flux:
-            print(
-                f"step {step:5d} | it {it:3d} | EER {self.EER[step]:7.3f} | COP {self.COP[step]:7.3f} | Q_ground {self.Q_ground[step]:10.1f} | Tf1 {np.mean(tf1_array[:, step]):7.2f} | Tfout {Tfout_iter:7.2f} | err {err:8.2f}"
+            logger.debug(
+                "step %5d | it %3d | EER %7.3f | COP %7.3f | Q_ground %10.1f | Tf1 %7.2f | Tfout %7.2f | err %8.2f",
+                step,
+                it,
+                self.EER[step],
+                self.COP[step],
+                self.Q_ground[step],
+                np.mean(tf1_array[:, step]),
+                Tfout_iter,
+                err,
             )
 
         q_nbhes_seed("post_loop")
@@ -806,7 +825,7 @@ class Simulation:
 
         toc = time.time()
 
-        print(f"Simulation loop running time: {(toc - tic)} seconds")
+        logger.info("Simulation loop running time: %.2f seconds", toc - tic)
 
         if self.history_path is not None:
             self.T_history.flush()
@@ -960,7 +979,7 @@ class Simulation:
 
         toc = time.time()
 
-        print(f"Simulation loop running time: {(toc - tic)} seconds")
+        logger.info("Simulation loop running time: %.2f seconds", toc - tic)
 
         if self.history_path is not None:
             self.T_history.flush()
@@ -1043,4 +1062,4 @@ class Simulation:
         output_path = output_dir / f"CaRM_results_{timestamp}"
 
         np.savez_compressed(output_path, **arrays)
-        print(f"Results saved to {output_path}.npz")
+        logger.info("Results saved to %s.npz", output_path)

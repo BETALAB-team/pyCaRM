@@ -8,6 +8,8 @@ Runs a 9-borehole field in series mode (3 groups of 3 boreholes) and plots:
   - Fluid (down/up) temperature vertical profile at selected timesteps for the first group
 """
 
+import logging
+
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -386,4 +388,5 @@ def main():
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
     main()

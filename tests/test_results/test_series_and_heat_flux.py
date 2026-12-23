@@ -16,6 +16,7 @@ as test_energy_flow_direction.py.
 (``Simulation._save_results``); ``monkeypatch.chdir(tmp_path)`` keeps that
 side effect out of the repository working directory.
 """
+import logging
 import types
 from pathlib import Path
 
@@ -399,6 +400,39 @@ def test_series_heat_flux_rejection_gives_positive_q_ground(
     with np.load(saved[0]) as data:
         assert "COP" in data
         assert "EER" in data
+
+
+def test_heat_flux_picard_not_converging_logs_warning(
+    single_bhe_model, env_props, env_series, tmp_path, monkeypatch, caplog
+):
+    """A Picard step that hits the iteration limit must say so: shift every
+    solve by an alternating +/-1 °C so the fluid temperature never settles."""
+    monkeypatch.chdir(tmp_path)
+
+    Q_buildings = np.full(N_STEPS, 1000.0, dtype=np.float64)
+    T_supply = np.full(N_STEPS, 45.0, dtype=np.float64)
+    heat_flux_mode = HeatFluxMode(Q_buildings=Q_buildings, T_supply=T_supply)
+    mw_tot = np.full((1, N_STEPS), 0.2, dtype=np.float64)
+
+    sim = Simulation(
+        model=single_bhe_model, envprops=env_props, envinput=env_series,
+        timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=None,
+        heat_flux_mode=heat_flux_mode,
+    )
+    solve = sim._solve_borehole
+    calls = []
+
+    def oscillating_solve(*args, **kwargs):
+        calls.append(None)
+        return solve(*args, **kwargs) + (-1.0) ** len(calls)
+
+    monkeypatch.setattr(sim, "_solve_borehole", oscillating_solve)
+
+    with caplog.at_level(logging.WARNING, logger="carm.simulation.solver"):
+        sim.run()
+
+    assert "Picard step 1 did not converge in 200 iterations" in caplog.text
+    assert sim.abs_err[1] > 10.0
 
 
 # ============================================================

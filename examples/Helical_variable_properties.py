@@ -5,6 +5,8 @@ grout thermal properties driven by soil moisture (irrigation), simulated
 as a TRT-like fixed-load profile.
 """
 
+import logging
+
 import numpy as np
 
 from carm import (
@@ -310,4 +312,5 @@ def main():
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
     main()
