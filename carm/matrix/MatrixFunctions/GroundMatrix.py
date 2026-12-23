@@ -197,36 +197,15 @@ def build_coefficient_matrix_ground(gr_p, timesteps, adiabatic):
 
 def build_rhs_ground(gr_p, timesteps, T_old_ground, T_bc, adiabatic):
 
-    b_ground = np.zeros((gr_p.n_mesh * gr_p.m_mesh))
+    # rows are depths j, columns radial nodes i: same order as T_old_ground
+    T_old = T_old_ground.reshape(gr_p.m_mesh, gr_p.n_mesh)
+    b_ground = -(gr_p.C_ground / timesteps) * T_old
 
-    for j in range(gr_p.m_mesh):
-        b_ground_j = np.zeros((gr_p.n_mesh))
+    if not adiabatic:
+        # last radial node of every depth: far-field boundary
+        b_ground[:, -1] -= T_bc / gr_p.R_ground[:, -1]
 
-        for i in range(gr_p.n_mesh):
-            if i == 0:
-                b_ground_j[i] = (
-                    -(gr_p.C_ground[j, i] / timesteps)
-                    * T_old_ground[j * gr_p.n_mesh + i]
-                )
-
-            elif i == (gr_p.n_mesh - 1):
-                b_ground_j[i] = (
-                    -(gr_p.C_ground[j, i] / timesteps)
-                    * T_old_ground[j * gr_p.n_mesh + i]
-                )
-
-                if not adiabatic:
-                   b_ground_j[i] -= T_bc[j] / gr_p.R_ground[j, -1]
-
-            else:
-                b_ground_j[i] = (
-                    -(gr_p.C_ground[j, i] / timesteps)
-                    * T_old_ground[j * gr_p.n_mesh + i]
-                )
-
-        b_ground[j * gr_p.n_mesh : (j + 1) * gr_p.n_mesh] = b_ground_j
-
-    return b_ground
+    return b_ground.ravel()
 
 
 def build_coefficient_matrix_ground_sup(gr_p, env_params, timesteps):
@@ -306,8 +285,8 @@ def build_rhs_ground_sup(gr_p, timesteps, T_old_ground_sup):
 
     b_sup = np.zeros((gr_p.m_mesh_sup + 1))
 
-    for j in range(1, gr_p.m_mesh_sup + 1):
-        b_sup[j] = -(gr_p.C_sup[j - 1] / timesteps) * T_old_ground_sup[j - 1]
+    # b_sup[0] is the surface node, set in build_global_rhs
+    b_sup[1:] = -(gr_p.C_sup / timesteps) * T_old_ground_sup
 
     return b_sup
 
@@ -372,10 +351,7 @@ def build_coefficient_matrix_ground_inf(gr_p, timesteps):
 
 def build_rhs_ground_inf(gr_p, env_params, timesteps, T_old_ground_inf):
 
-    b_inf = np.zeros((gr_p.m_mesh_inf))
-
-    for j in range(gr_p.m_mesh_inf):
-        b_inf[j] = -(gr_p.C_inf[j] / timesteps) * T_old_ground_inf[j]
+    b_inf = -(gr_p.C_inf / timesteps) * T_old_ground_inf
 
     b_inf[-1] = b_inf[-1] - env_params.envinput.Tm / (0.5 * gr_p.R_inf[-1])
 
