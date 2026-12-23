@@ -268,26 +268,19 @@ def build_rhs_helical(model, gr_p, timesteps, T_old_borehole, mw_tot_j, Tf1_j):
     fluid = model.fluid
     n = bh_p.n_equations
 
-    b_bhe_helical = np.zeros((n * bh_p.m_mesh))
+    # rows are depths, columns the node types: same order as T_old_borehole
+    T_old = T_old_borehole.reshape(bh_p.m_mesh, n)
+    b = np.zeros((bh_p.m_mesh, n))
 
-    for j in range(bh_p.m_mesh):
-        b_bhe_helical[j * n + bh_p.id_shell] = (
-            -bh_p.C_shell[j, 0] * T_old_borehole[j * n + bh_p.id_shell] / (timesteps)
-        )
-        b_bhe_helical[j * n + bh_p.id_core] = (
-            -bh_p.C_core[j, 0] * T_old_borehole[j * n + bh_p.id_core] / (timesteps)
-        )
-        b_bhe_helical[j * n + bh_p.id_shell_middle] = (
-            -bh_p.C_shell_middle[j, 0]
-            * T_old_borehole[j * n + bh_p.id_shell_middle]
-            / (timesteps)
-        )
-        b_bhe_helical[j * n + 5] = (
-            -bh_p.C_fluid1 * T_old_borehole[j * n + 5] / timesteps
-        )
-        b_bhe_helical[j * n + 6] = (
-            -bh_p.C_fluid2 * T_old_borehole[j * n + 6] / timesteps
-        )
+    b[:, bh_p.id_shell] = -bh_p.C_shell[:, 0] * T_old[:, bh_p.id_shell] / (timesteps)
+    b[:, bh_p.id_core] = -bh_p.C_core[:, 0] * T_old[:, bh_p.id_core] / (timesteps)
+    b[:, bh_p.id_shell_middle] = (
+        -bh_p.C_shell_middle[:, 0] * T_old[:, bh_p.id_shell_middle] / (timesteps)
+    )
+    b[:, 5] = -bh_p.C_fluid1 * T_old[:, 5] / timesteps
+    b[:, 6] = -bh_p.C_fluid2 * T_old[:, 6] / timesteps
+
+    b_bhe_helical = b.ravel()
 
     if mw_tot_j != 0:
         if bh_p.supply_and_return == "1_2":

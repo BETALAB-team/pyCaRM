@@ -178,18 +178,15 @@ def build_rhs_coaxial(model, gr_p, timesteps, T_old_borehole, mw_tot_j, Tf1_j):
     fluid = model.fluid
     n = bh_p.n_equations
 
-    b_bhe_coaxial = np.zeros((n * bh_p.m_mesh))
+    # rows are depths, columns the node types: same order as T_old_borehole
+    T_old = T_old_borehole.reshape(bh_p.m_mesh, n)
+    b = np.zeros((bh_p.m_mesh, n))
 
-    for j in range(bh_p.m_mesh):
-        b_bhe_coaxial[j * n + bh_p.id_shell] = (
-            -bh_p.C_shell[j, 0] * T_old_borehole[j * n + bh_p.id_shell] / (timesteps)
-        )
-        b_bhe_coaxial[j * n + 3] = (
-            -bh_p.C_fluid1 * T_old_borehole[j * n + 3] / timesteps
-        )
-        b_bhe_coaxial[j * n + 4] = (
-            -bh_p.C_fluid2 * T_old_borehole[j * n + 4] / timesteps
-        )
+    b[:, bh_p.id_shell] = -bh_p.C_shell[:, 0] * T_old[:, bh_p.id_shell] / (timesteps)
+    b[:, 3] = -bh_p.C_fluid1 * T_old[:, 3] / timesteps
+    b[:, 4] = -bh_p.C_fluid2 * T_old[:, 4] / timesteps
+
+    b_bhe_coaxial = b.ravel()
 
     if mw_tot_j != 0:
         if bh_p.supply_and_return == "1_2":

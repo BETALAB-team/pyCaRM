@@ -294,23 +294,18 @@ def build_rhs_double_u_tube(model, gr_p, timesteps, T_old_borehole, mw_tot_j, Tf
     fluid = model.fluid
     n = bh_p.n_equations
 
-    b_bhe_double = np.zeros((n * bh_p.m_mesh))
-
     if model.borehole.connection in {"P", "p"}:
         mw_tot_j = mw_tot_j / 2.0
 
-    for j in range(bh_p.m_mesh):
+    # rows are depths, columns the node types: same order as T_old_borehole
+    T_old = T_old_borehole.reshape(bh_p.m_mesh, n)
+    b = np.zeros((bh_p.m_mesh, n))
 
-        b_bhe_double[j * n + bh_p.id_shell] = (
-            -bh_p.C_shell[j, 0] * T_old_borehole[j * n + bh_p.id_shell] / (timesteps)
-        )
-        b_bhe_double[j * n + bh_p.id_core] = (
-            -bh_p.C_core[j, 0] * T_old_borehole[j * n + bh_p.id_core] / (timesteps)
-        )
-        b_bhe_double[j * n + 6] = -bh_p.C_fluid * T_old_borehole[j * n + 6] / timesteps
-        b_bhe_double[j * n + 7] = -bh_p.C_fluid * T_old_borehole[j * n + 7] / timesteps
-        b_bhe_double[j * n + 8] = -bh_p.C_fluid * T_old_borehole[j * n + 8] / timesteps
-        b_bhe_double[j * n + 9] = -bh_p.C_fluid * T_old_borehole[j * n + 9] / timesteps
+    b[:, bh_p.id_shell] = -bh_p.C_shell[:, 0] * T_old[:, bh_p.id_shell] / (timesteps)
+    b[:, bh_p.id_core] = -bh_p.C_core[:, 0] * T_old[:, bh_p.id_core] / (timesteps)
+    b[:, 6:10] = -bh_p.C_fluid * T_old[:, 6:10] / timesteps  # the four fluid nodes
+
+    b_bhe_double = b.ravel()
 
     if mw_tot_j != 0:
         b_bhe_double[6] += -mw_tot_j * fluid.cp_w * Tf1_j
