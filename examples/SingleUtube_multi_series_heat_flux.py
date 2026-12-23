@@ -8,6 +8,8 @@ temperature: constant extraction for the first half of the year, plant off
 for the second half. Plots extracted heat and outlet fluid temperature.
 """
 
+import logging
+
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -228,4 +230,5 @@ def main():
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
     main()

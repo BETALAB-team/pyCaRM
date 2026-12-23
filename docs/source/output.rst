@@ -48,6 +48,24 @@ later with:
 Without ``history_path``, ``run()`` raises ``MemoryError`` before the first
 step if ``T_history`` does not fit in the available RAM.
 
+Progress messages
+-----------------
+
+pyCaRM reports progress through Python's standard ``logging`` module and
+prints nothing by default. Turn it on in your own script:
+
+.. code-block:: python
+
+    import logging
+
+    logging.basicConfig(level=logging.INFO)   # running time, saved results
+    logging.basicConfig(level=logging.DEBUG)  # also one line per Picard step
+
+The level can also be set for pyCaRM alone, for example
+``logging.getLogger("carm").setLevel(logging.DEBUG)``. A Picard step that
+reaches the iteration limit without converging is logged as a warning, which
+Python shows even without any setup.
+
 Offsets
 -------
 

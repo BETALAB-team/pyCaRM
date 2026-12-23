@@ -3,6 +3,8 @@
 Example: Single borehole with double U-tube configuration.
 """
 
+import logging
+
 import numpy as np
 
 from carm import (
@@ -147,4 +149,5 @@ def main():
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
     main()

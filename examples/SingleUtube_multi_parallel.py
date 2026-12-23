@@ -8,6 +8,8 @@ Runs a 9-borehole field in parallel mode and plots:
   - Fluid (down/up) temperature vertical profile at selected timesteps
 """
 
+import logging
+
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -316,4 +318,5 @@ def main():
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
     main()
