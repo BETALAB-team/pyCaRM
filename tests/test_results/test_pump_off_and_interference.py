@@ -38,6 +38,7 @@ from carm import (
     EnvironmentalProperties,
     EnvironmentalTimeSeries,
     Simulation,
+    OutputConfig,
 )
 
 N_STEPS = 24
@@ -238,12 +239,14 @@ def test_parallel_run_with_thermal_interference_extracts_heat(
     sim = Simulation(
         model=two_bhe_irregular_model, envprops=env_props, envinput=env_series,
         timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=Tf1,
+        output=OutputConfig(field_steps="all"),
     )
     assert sim.fls is not None
 
     sim.run(parallel=True)
 
-    assert np.all(np.isfinite(sim.T_history))
+    for name in ("T_ground", "T_borehole", "T_sup", "T_inf"):
+        assert np.all(np.isfinite(sim.results[name]))
     assert np.all(sim.q_nbhes[1:, 0] < 0.0)
     assert np.all(sim.q_nbhes[1:, 1] < 0.0)
 
@@ -265,6 +268,7 @@ def test_parallel_run_with_fls_cache_matches_uncached(
             envinput=EnvironmentalTimeSeries.from_array(TG, T_ext, solar),
             timesteps=3600.0, n_steps=n_steps, mw_tot=mw_tot, Tf1=Tf1,
             fls_cache_dir=cache_dir, fls_aggregation=False,
+            output=OutputConfig(variables="all", field_steps="all"),
         )
 
     run(2 * N_STEPS, tmp_path / "fls_cache")  # builds the cache only
@@ -273,7 +277,8 @@ def test_parallel_run_with_fls_cache_matches_uncached(
     cached.run(parallel=True)
     uncached.run(parallel=True)
 
-    np.testing.assert_array_equal(cached.T_history, uncached.T_history)
+    for name in cached.results:
+        np.testing.assert_array_equal(cached.results[name], uncached.results[name])
 
 
 def test_parallel_run_with_fls_aggregation_matches_full_superposition(
@@ -297,11 +302,7 @@ def test_parallel_run_with_fls_aggregation_matches_full_superposition(
             mw_tot=np.full((3, n_steps), 0.2, dtype=np.float64), Tf1=Tf1,
             fls_aggregation=fls_aggregation,
         )
-        T_history = sim.run(parallel=True)
-        ground = three_bhe_irregular_model.ground[0]
-        ns = ground.m_mesh_sup + 1
-        nm = ground.n_mesh * ground.m_mesh
-        return T_history[1:, :, ns + nm + three_bhe_irregular_model.borehole.id_outlet]
+        return sim.run(parallel=True)["T_out"]
 
     aggregated, full = outlet(True), outlet(False)
 
@@ -348,3 +349,7 @@ def test_series_water_input_updates_borehole_properties(
     with np.load(saved[0]) as data:
         assert "water_content_borehole" in data
         assert "k_borehole" in data
+    np.testing.assert_array_equal(sim.results["k_borehole"], sim.k_borehole_history)
+    np.testing.assert_array_equal(sim.results["cp_borehole"], sim.cp_borehole_history)
+    np.testing.assert_array_equal(sim.results["rho_borehole"], sim.rho_borehole_history)
+    np.testing.assert_array_equal(sim.results["water_content_borehole"], sim.wc_history_borehole)

@@ -24,7 +24,7 @@ from carm import FieldInput
 from carm import Fluid
 from carm import GroundGeometry, GroundMesh
 from carm import PhysicalModel
-from carm import Simulation
+from carm import OutputConfig, Simulation
 from carm import HeatFluxMode
 
 
@@ -185,8 +185,21 @@ def main():
         envprops=env_props, mw_tot=mw_tot, Tf1=None,
         heat_flux_mode=heat_flux_mode,
         groups=groups,
+        output=OutputConfig(field_steps="all"),
     )
-    T_history = simulation.run(series=True)
+    results = simulation.run(series=True)
+
+    # full field at every step, as one (n_steps + 1, n_bhes, n_dof) array
+    field_shape = results["T_sup"].shape[:2]
+    T_history = np.concatenate(
+        [
+            results["T_sup"],
+            results["T_ground"].reshape(*field_shape, -1),
+            results["T_borehole"].reshape(*field_shape, -1),
+            results["T_inf"],
+        ],
+        axis=2,
+    )
 
     # -------------------------------------------------------------------------
     # Post-processing indices

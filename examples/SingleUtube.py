@@ -143,7 +143,7 @@ def main():
     )
     # save_results=True writes a timestamped .npz to results/ (opt-in, off by
     # default); omit it, or set it to False, to keep run() side-effect-free.
-    T_history = simulation.run(save_results=True)
+    results = simulation.run(save_results=True)
 
 
 if __name__ == "__main__":

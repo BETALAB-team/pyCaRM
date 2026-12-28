@@ -24,7 +24,7 @@ from carm import FieldInput
 from carm import Fluid
 from carm import GroundGeometry, GroundMesh
 from carm import PhysicalModel
-from carm import Simulation
+from carm import OutputConfig, Simulation
 
 
 def _synthetic_weather(n_steps: int, dt: float) -> tuple[np.ndarray, np.ndarray]:
@@ -158,8 +158,21 @@ def main():
     simulation = Simulation(
         model=model, envinput=env_input, timesteps=dt, n_steps=n_steps,
         envprops=env_props, mw_tot=mw_tot, Tf1=Tf1,
+        output=OutputConfig(field_steps="all"),
     )
-    T_history = simulation.run(parallel=True)
+    results = simulation.run(parallel=True)
+
+    # full field at every step, as one (n_steps + 1, n_bhes, n_dof) array
+    field_shape = results["T_sup"].shape[:2]
+    T_history = np.concatenate(
+        [
+            results["T_sup"],
+            results["T_ground"].reshape(*field_shape, -1),
+            results["T_borehole"].reshape(*field_shape, -1),
+            results["T_inf"],
+        ],
+        axis=2,
+    )
 
     # -------------------------------------------------------------------------
     # Post-processing indices

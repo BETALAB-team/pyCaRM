@@ -44,6 +44,7 @@ from carm import (
     EnvironmentalProperties,
     EnvironmentalTimeSeries,
     Simulation,
+    OutputConfig,
 )
 
 N_STEPS = 48  # 2 days, hourly steps
@@ -116,7 +117,9 @@ def test_isothermal_boundaries_hold_every_node_at_ground_temperature(
     sim = Simulation(
         model=model, envprops=env_props, envinput=env_series,
         timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=Tf1,
+        output=OutputConfig(variables="all", field_steps="all"),
     )
-    T_history = sim.run()
+    results = sim.run()
 
-    assert np.allclose(T_history, T_ISO, atol=1e-6)
+    for name in ("T_ground", "T_borehole", "T_sup", "T_inf", "T_in", "T_out", "T_bw"):
+        assert np.allclose(results[name], T_ISO, atol=1e-6)

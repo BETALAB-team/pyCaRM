@@ -26,6 +26,7 @@ from ..initial_conditions import kusuda_achenbach
 from ..properties import SoilMoisture
 from .heat_flux_mode import HeatFluxMode
 from .output_config import OutputConfig
+from .recorder import Recorder
 from .factorization_cache import FactorizationCache
 
 from pathlib import Path
@@ -126,12 +127,21 @@ class Simulation:
         shape (n_steps, m_mesh_inf) [°C].
     T_bc : NDArray[np.float64]
         Far-field boundary condition array, shape (n_steps, n_bhes, m_mesh) [°C].
-    T_history : NDArray[np.float64]
-        Output temperature history, shape (n_steps + 1, n_bhes, n_dof) [°C].
-        float64 in RAM, or a float32 ``np.memmap`` of a ``.npy`` file when
+    results : dict
+        Output of the last ``run`` (also its return value), replaced on every
+        rerun. Keys: the selected time series (``T_in``, ``T_out``, ``T_bw``,
+        ``q``: shape (n_saved, n_sel); ``COP``, ``EER``: shape (n_saved,)),
+        with ``field_steps`` the full field as ``T_ground`` (n_field, n_sel,
+        m_mesh, n_mesh), ``T_borehole`` (n_field, n_sel, m_mesh,
+        n_equations), ``T_sup`` (n_field, n_sel, m_mesh_sup + 1) and
+        ``T_inf`` (n_field, n_sel, m_mesh_inf), views of one block; and
+        always ``steps``, ``field_steps``, ``boreholes``, ``timesteps``,
+        ``rn_list``, plus ``k_borehole``, ``cp_borehole``, ``rho_borehole``,
+        ``water_content_borehole`` with ``water_input``. Row ``k`` of every
+        series is step ``(k + 1) * every``. float64, except the field when
         ``run`` is given ``history_path``.
     history_path : Path or None
-        File backing ``T_history`` in the last ``run``, ``None`` when in RAM.
+        File backing the field in the last ``run``, ``None`` when in RAM.
     fls : FiniteLineSolution or None
         FLS thermal interference model. ``None`` in single-borehole mode.
     gr_p_varprops : SoilMoisture or None
@@ -187,7 +197,7 @@ class Simulation:
     T_inf_kusuda: NDArray[np.float64] = field(init=False)
     env: ExternalEnvironment = field(init=False)
     T_bc: NDArray[np.float64] = field(init=False)  # boundary condition array
-    T_history: NDArray[np.float64] = field(init=False)  # output array
+    results: dict = field(init=False)  # output of the last run
     fls: FiniteLineSolution | None = field(default=None, init=False)
     history_path: Path | None = field(default=None, init=False)
 
@@ -370,7 +380,7 @@ class Simulation:
         series: bool | None = None,
         save_results: bool = False,
         history_path: str | Path | None = None,
-    ) -> NDArray[np.float64]:
+    ) -> dict:
         """
         Run the simulation in parallel or series mode.
 
@@ -388,28 +398,26 @@ class Simulation:
             If ``True``, write a timestamped ``.npz`` archive of the results
             to a ``results/`` directory (created if needed) in the current
             working directory. ``False`` by default: the caller decides
-            whether and where to persist ``T_history`` and the other arrays.
+            whether and where to persist ``results``.
             See ``examples/`` for how to save results manually.
         history_path : str, Path or None
-            ``None`` (default) keeps ``T_history`` in RAM. When set,
-            ``T_history`` is written step by step to a ``.npy`` file at this
-            path, so runs larger than the available RAM can complete. Values
-            are stored as float32; the calculation itself is unchanged.
-            Read it back with ``np.load(history_path, mmap_mode="r")``.
+            ``None`` (default) keeps the field (``output.field_steps``) in
+            RAM. When set, the field block (n_field, n_sel, n_dof) is written
+            step by step to a ``.npy`` file at this path. Values are stored
+            as float32; the calculation itself is unchanged.
 
         Returns
         -------
-        NDArray[np.float64]
-            Temperature history array of shape (n_steps + 1, n_bhes, n_dof),
-            a float32 ``np.memmap`` when ``history_path`` is set.
+        dict
+            ``self.results``: the output selected by ``self.output``.
 
         Raises
         ------
         ValueError
             If both or neither flags are set, or if series groups are not defined.
         MemoryError
-            Before the first step, if ``T_history`` (float64, held in RAM when
-            ``history_path`` is ``None``) is larger than the available memory
+            Before the first step, if the selected output (float64, held in
+            RAM when ``history_path`` is ``None``) is larger than the available memory
             (``psutil.virtual_memory().available``). With
             ``fls_aggregation=False`` the FLS increments are already allocated
             when ``run`` starts, so they are already out of the available
@@ -419,9 +427,9 @@ class Simulation:
 
         Examples
         --------
-        >>> T_hist = sim.run(parallel=True)
-        >>> T_hist.shape
-        (n_steps + 1, n_bhes, n_dof)
+        >>> results = sim.run(parallel=True)
+        >>> results["T_out"].shape
+        (n_steps, n_bhes)
         """
 
         self._check_memory(history_path)
@@ -532,7 +540,7 @@ class Simulation:
 
         Owns the outer skeleton shared by ``_run_parallel``/``_run_series``:
         the ``while`` loop control, the COP/EER/``Q_ground`` block, the
-        convergence check, and the ``T_history`` write. Adapters supply
+        convergence check, and the output record. Adapters supply
         ``tf1_bookkeeping`` (idx_null/idx_on handling), ``solve_and_chain``
         (the per-unit solve: parallel's flat loop vs. series' chained
         groups, built on ``_solve_borehole``), and ``q_nbhes_seed`` (sets
@@ -650,10 +658,13 @@ class Simulation:
 
         q_nbhes_seed("post_loop")
 
-        self.T_history[step + 1] = currstate.T_state.copy()
+        self._recorder.record(step + 1, currstate.T_state)
 
-    def _history_shape(self) -> tuple[int, int, int]:
-        """Shape of ``T_history``: (n_steps + 1, n_bhes, n_dof)."""
+    def _check_memory(self, history_path: str | Path | None) -> None:
+        """Raise ``MemoryError`` if the selected output will not fit in the available RAM."""
+        if history_path is not None:
+            return
+        gib = 1024**3
         ground = self.model.ground[0]
         borehole = self.model.borehole
         n_dof = (
@@ -662,23 +673,22 @@ class Simulation:
             + borehole.m_mesh * borehole.n_equations  # middle borehole layers
             + ground.m_mesh_inf  # lower ground layers
         )
-        return (self.n_steps + 1, len(self.model.ground), n_dof)
-
-    def _check_memory(self, history_path: str | Path | None) -> None:
-        """Raise ``MemoryError`` if ``T_history`` will not fit in the available RAM."""
-        if history_path is not None:
-            return
-        gib = 1024**3
-        history_bytes = int(np.prod(self._history_shape())) * np.dtype(np.float64).itemsize
+        n_sel = len(self.output.boreholes)
+        n_saved = self.n_steps // self.output.every
+        n_values = len(self.output.field_steps) * n_sel * n_dof + sum(
+            n_saved if name in ("COP", "EER") else n_saved * n_sel
+            for name in self.output.variables
+        )
+        output_bytes = n_values * np.dtype(np.float64).itemsize
         # under full superposition the FLS increments are already allocated, so available excludes them
         available = psutil.virtual_memory().available
-        if history_bytes <= available:
+        if output_bytes <= available:
             return
 
         message = (
-            f"T_history needs {history_bytes / gib:.2f} GiB in RAM, but only "
+            f"The selected output needs {output_bytes / gib:.2f} GiB in RAM, but only "
             f"{available / gib:.2f} GiB are available. Pass history_path= to run() "
-            f"to write it to a float32 .npy on disk instead."
+            f"to write the field to a float32 .npy on disk instead."
         )
         if (
             self.fls is not None
@@ -692,30 +702,54 @@ class Simulation:
             )
         raise MemoryError(message)
 
-    def _new_history(
-        self, shape: tuple[int, ...], history_path: str | Path | None
-    ) -> NDArray:
+    def _new_recorder(self, history_path: str | Path | None) -> Recorder:
         """
-        Allocate ``T_history``: float64 in RAM, or a float32 ``.npy`` memmap
-        at ``history_path`` (parent folders created). Also sets
-        ``self.history_path`` and releases the previous run's history first,
-        so that a rerun can reopen the same file.
+        Build the recorder of this run, after ``q_nbhes`` is allocated. Also
+        sets ``self.history_path`` and releases the previous run's results
+        first, so that a rerun can reopen the same file.
         """
-        self.T_history = None
-        if history_path is None:
-            self.history_path = None
-            return np.empty(shape, dtype=np.float64)
-        self.history_path = Path(history_path).resolve()
-        self.history_path.parent.mkdir(parents=True, exist_ok=True)
-        return np.lib.format.open_memmap(
-            self.history_path, mode="w+", dtype=np.float32, shape=shape
+        self.results = None
+        self._recorder = None
+        self.history_path = None if history_path is None else Path(history_path).resolve()
+        return Recorder(
+            self.output,
+            self.n_steps,
+            self.model.ground[0],
+            self.model.borehole,
+            self.q_nbhes,
+            self.COP if self.heat_flux else None,
+            self.EER if self.heat_flux else None,
+            field_path=self.history_path,
         )
+
+    def _finish_results(self, save_results: bool) -> dict:
+        """Add the fixed entries to the recorded output and store it as ``self.results``."""
+        results = self._recorder.results
+        results["timesteps"] = np.array(self.timesteps)
+        results["rn_list"] = np.array([gr_p.rn for gr_p in self.model.ground])
+        if self.envinput.water_input is not None:
+            results.update(
+                k_borehole=self.k_borehole_history.copy(),
+                cp_borehole=self.cp_borehole_history.copy(),
+                rho_borehole=self.rho_borehole_history.copy(),
+                water_content_borehole=self.wc_history_borehole.copy(),
+            )
+
+        if self.history_path is not None:
+            self._recorder.field.flush()
+
+        self.results = results
+
+        if save_results:
+            self._save_results()
+
+        return self.results
 
     def _run_parallel(
         self,
         save_results: bool = False,
         history_path: str | Path | None = None,
-    ) -> NDArray[np.float64]:
+    ) -> dict:
         tic = time.time()  # start simulation
 
         model = self.model
@@ -731,13 +765,11 @@ class Simulation:
             (n, (ns + nm + nb + ninf)), dtype=np.float64
         )  # Starting condition initialization
 
-        self.T_history = self._new_history(
-            self._history_shape(), history_path
-        )  # T_history initialization array, n_steps x n_bhes x total mesh
-
         self.q_nbhes = np.zeros(
             (self.n_steps, n), dtype=np.float64
         )  # Borehole heat flux array, n_steps x n_bhes
+
+        self._recorder = self._new_recorder(history_path)
 
         Tstartsup = self.T_sup_kusuda[0, :].ravel()
         Tstartmiddle = self.T_middle_kusuda[0, :].ravel()
@@ -747,7 +779,7 @@ class Simulation:
         T0_matrix[:] = T0  # broadcasting on number of borehole axis
 
         currstate = State(T0_matrix)
-        self.T_history[0] = T0_matrix.copy()
+        self._recorder.record(0, T0_matrix)
 
         self._factorizations = FactorizationCache(model, self.env, self.timesteps)
 
@@ -838,21 +870,13 @@ class Simulation:
 
         logger.info("Simulation loop running time: %.2f seconds", toc - tic)
 
-        if self.history_path is not None:
-            self.T_history.flush()
-
-        if save_results:
-            self._save_results()
-
-        return self.T_history
+        return self._finish_results(save_results)
 
     def _run_series(
         self,
         save_results: bool = False,
         history_path: str | Path | None = None,
-    ) -> NDArray[
-        np.float64
-    ]:
+    ) -> dict:
         tic = time.time()  # start simulation
 
         model = self.model
@@ -869,11 +893,9 @@ class Simulation:
             (n, (ns + nm + nb + ninf)), dtype=np.float64
         )  # Starting condition initialization
 
-        self.T_history = self._new_history(
-            self._history_shape(), history_path
-        )  # T_history initialization array, n_steps x n_bhes x total mesh
-
         self.q_nbhes = np.zeros((self.n_steps, n), dtype=np.float64)  # fluid heat flux array, n_steps x n_bhes
+
+        self._recorder = self._new_recorder(history_path)
 
         qfluid = copy.deepcopy(self.q_nbhes)
 
@@ -885,7 +907,7 @@ class Simulation:
         T0_matrix[:] = T0  # broadcasting on number of borehole axis
 
         currstate = State(T0_matrix)
-        self.T_history[0] = T0_matrix.copy()
+        self._recorder.record(0, T0_matrix)
 
         self._factorizations = FactorizationCache(model, self.env, self.timesteps)
 
@@ -992,13 +1014,7 @@ class Simulation:
 
         logger.info("Simulation loop running time: %.2f seconds", toc - tic)
 
-        if self.history_path is not None:
-            self.T_history.flush()
-
-        if save_results:
-            self._save_results()
-
-        return self.T_history
+        return self._finish_results(save_results)
 
     def _props_calculation(self, step: int, borehole):
 
@@ -1036,8 +1052,11 @@ class Simulation:
             "timesteps": np.array(self.timesteps),
         }
 
+        arrays.update(
+            {name: array.astype(np.float32) for name, array in self._recorder.series.items()}
+        )
         if self.history_path is None:
-            arrays["T_history"] = self.T_history.astype(np.float32)
+            arrays["field"] = self._recorder.field.astype(np.float32)
         else:
             # already on disk as float32: store where, not the data
             arrays["history_path"] = np.array(str(self.history_path))
