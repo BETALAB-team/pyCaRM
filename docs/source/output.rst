@@ -219,6 +219,11 @@ the other entries and what is needed to read the files back. The files of an
 earlier run in the same directory are removed first. ``simulation.results``
 then holds memory maps of these files.
 
+On Windows, files that are still open cannot be removed: a run into a
+directory whose files another simulation's ``results`` (or the output of
+``load_results``) still holds raises ``PermissionError``. Give each run its
+own ``path``, or delete those results first.
+
 Read the results back later, with the same keys as ``simulation.results``:
 
 .. code-block:: python

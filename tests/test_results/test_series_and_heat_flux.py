@@ -15,8 +15,10 @@ as test_energy_flow_direction.py.
 ``monkeypatch.chdir(tmp_path)`` keeps any file a run writes out of the
 repository working directory.
 """
+import gc
 import logging
 import re
+import sys
 import types
 
 import numpy as np
@@ -517,8 +519,8 @@ def test_no_path_writes_nothing(
 def test_rerun_into_the_same_path_overwrites(
     two_bhe_series_model, env_props, env_series, tmp_path, monkeypatch
 ):
-    """A second run into the same path replaces the first one's files (the
-    previous run's maps are released first, needed on Windows)."""
+    """A second run into the same path replaces the first one's files, once
+    the first run's results are released (needed on Windows)."""
     monkeypatch.chdir(tmp_path)
     path = tmp_path / "run"
     first = _heat_flux_sim(
@@ -526,6 +528,8 @@ def test_rerun_into_the_same_path_overwrites(
         output=OutputConfig(variables="all", field_steps="all", path=path),
     )
     first.run(series=True)
+    del first
+    gc.collect()
     second = _heat_flux_sim(
         two_bhe_series_model, env_props, env_series, {0: [0, 1]},
         output=OutputConfig(variables=["T_out"], boreholes=[1], every=2, path=path),
@@ -539,6 +543,23 @@ def test_rerun_into_the_same_path_overwrites(
     np.testing.assert_array_equal(loaded["T_out"], second.results["T_out"])
     np.testing.assert_array_equal(loaded["boreholes"], [1])
     assert len(loaded["field_steps"]) == 0
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows refuses to replace a mapped file")
+def test_rerun_into_a_path_still_open_raises(
+    two_bhe_series_model, env_props, env_series, tmp_path, monkeypatch
+):
+    """On Windows, a run into a path whose files an earlier run's results
+    still map raises an error that says how to avoid it."""
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / "run"
+    output = OutputConfig(variables="all", path=path)
+    first = _heat_flux_sim(two_bhe_series_model, env_props, env_series, {0: [0, 1]}, output=output)
+    first.run(series=True)
+    second = _heat_flux_sim(two_bhe_series_model, env_props, env_series, {0: [0, 1]}, output=output)
+
+    with pytest.raises(PermissionError, match=r"still open.*different OutputConfig\(path=\.\.\.\)"):
+        second.run(series=True)
 
 
 def test_load_results_without_results_npz_raises(

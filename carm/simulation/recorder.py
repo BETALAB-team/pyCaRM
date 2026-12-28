@@ -147,7 +147,16 @@ class Recorder:
             self._path.mkdir(parents=True, exist_ok=True)
             # a previous run's files: results.npz goes first, so a crashed rerun is not read as finished
             for name in ("results.npz", *(f"{v}.npy" for v in OUTPUT_FILES)):
-                (self._path / name).unlink(missing_ok=True)
+                try:
+                    (self._path / name).unlink(missing_ok=True)
+                except PermissionError as err:  # Windows: still mapped by earlier results
+                    raise PermissionError(
+                        f"Cannot overwrite {self._path / name}: it is still open by the "
+                        f"results of an earlier run (sim.results or carm.load_results). "
+                        f"On Windows, files in use cannot be replaced. Use a different "
+                        f"OutputConfig(path=...) for each run, or delete the earlier "
+                        f"results first."
+                    ) from err
         self._layout = dict(
             nsup=ns, ninf=ninf, m_mesh=ground.m_mesh, n_mesh=ground.n_mesh,
             n_equations=borehole.n_equations,
