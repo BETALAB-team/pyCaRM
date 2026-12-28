@@ -2,5 +2,6 @@
 
 from .solver import Simulation
 from .heat_flux_mode import HeatFluxMode
+from .output_config import OutputConfig
 
-__all__ = ["Simulation", "HeatFluxMode"]
+__all__ = ["Simulation", "HeatFluxMode", "OutputConfig"]

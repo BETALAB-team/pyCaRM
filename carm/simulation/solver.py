@@ -25,6 +25,7 @@ from ..thermal_interference import FiniteLineSolution
 from ..initial_conditions import kusuda_achenbach
 from ..properties import SoilMoisture
 from .heat_flux_mode import HeatFluxMode
+from .output_config import OutputConfig
 from .factorization_cache import FactorizationCache
 
 from pathlib import Path
@@ -81,6 +82,11 @@ class Simulation:
         curves. When set, ``Tf1`` must be ``None``: the inlet fluid
         temperature is solved for internally each timestep instead of
         being prescribed. ``None`` by default (``Tf1``-driven mode).
+    output : OutputConfig or None
+        What the run saves and where. ``None`` (default) means
+        ``OutputConfig()``. Validated at construction; afterwards it holds
+        the resolved settings, with ``"all"`` and ``None`` replaced by
+        concrete lists.
     fls_mode : str
         FLS simulation mode. Accepts ``'sqrt'`` or ``'continuous'``.
         The first is less expensive; the latter is more accurate.
@@ -170,6 +176,7 @@ class Simulation:
         None  # shape: (n_bhes, n_steps) | (n_groups, n_steps))
     )
     heat_flux_mode: HeatFluxMode | None = None
+    output: OutputConfig | None = None
     fls_mode: str = "sqrt"  # "sqrt" | "continuous"
     groups: Dict | None = None
     fls_cache_dir: str | Path | None = None
@@ -244,6 +251,10 @@ class Simulation:
                         raise ValueError(
                             "mw_tot and Tf1 time series must have n_bhes rows and n_steps columns"
                         )
+
+        self.output = (self.output or OutputConfig())._resolve(
+            self.n_steps, len(self.model.ground), self.heat_flux_mode is not None
+        )
 
         # environmental input check
         if (
