@@ -11,11 +11,3 @@ carm.initial\_conditions.kusuda module
    :members:
    :show-inheritance:
    :undoc-members:
-
-Module contents
----------------
-
-.. automodule:: carm.initial_conditions
-   :members:
-   :show-inheritance:
-   :undoc-members:

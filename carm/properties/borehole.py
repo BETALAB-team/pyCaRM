@@ -27,7 +27,7 @@ class BoreholeGeometry:
     """
     Geometric parameters of the borehole.
     D_irrigation and perf_fraction parameters must be set as None if
-        grout variable properties are not taken into account.
+    grout variable properties are not taken into account.
     
     Note: the irrigation system is feasible only with shallow helical
     heat exchangers.
