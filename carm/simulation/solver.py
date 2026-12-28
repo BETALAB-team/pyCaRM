@@ -418,12 +418,16 @@ class Simulation:
         MemoryError
             Before the first step, if the selected output (float64, held in
             RAM when ``history_path`` is ``None``) is larger than the available memory
-            (``psutil.virtual_memory().available``). With
-            ``fls_aggregation=False`` the FLS increments are already allocated
-            when ``run`` starts, so they are already out of the available
-            memory. The message names the sizes and suggests
-            ``history_path=``, and ``fls_cache_dir=`` when full superposition
-            holds the increments in RAM.
+            (``psutil.virtual_memory().available``). Only the output is
+            counted, not the solver's own arrays (``q_nbhes``, the aggregation
+            sums, ``qfluid`` in series mode, ``T_bc``), which grow with
+            ``n_steps x n_bhes`` whatever ``self.output`` selects. With ``fls_aggregation=False`` the FLS
+            increments are already allocated when ``run`` starts, so they are
+            already out of the available memory. The message gives the field
+            and time-series sizes and suggests ``OutputConfig(path=...)``,
+            ``every=``, ``boreholes=`` or fewer ``field_steps``, and
+            ``fls_cache_dir=`` when full superposition holds the increments
+            in RAM. No check when ``history_path`` is set.
 
         Examples
         --------
@@ -675,20 +679,24 @@ class Simulation:
         )
         n_sel = len(self.output.boreholes)
         n_saved = self.n_steps // self.output.every
-        n_values = len(self.output.field_steps) * n_sel * n_dof + sum(
+        itemsize = np.dtype(np.float64).itemsize
+        field_bytes = len(self.output.field_steps) * n_sel * n_dof * itemsize
+        series_bytes = itemsize * sum(
             n_saved if name in ("COP", "EER") else n_saved * n_sel
             for name in self.output.variables
         )
-        output_bytes = n_values * np.dtype(np.float64).itemsize
+        output_bytes = field_bytes + series_bytes
         # under full superposition the FLS increments are already allocated, so available excludes them
         available = psutil.virtual_memory().available
         if output_bytes <= available:
             return
 
         message = (
-            f"The selected output needs {output_bytes / gib:.2f} GiB in RAM, but only "
-            f"{available / gib:.2f} GiB are available. Pass history_path= to run() "
-            f"to write the field to a float32 .npy on disk instead."
+            f"The selected output needs {output_bytes / gib:.2f} GiB in RAM (field: "
+            f"{field_bytes / gib:.2f} GiB, time series: {series_bytes / gib:.2f} GiB), "
+            f"but only {available / gib:.2f} GiB are available. Pass "
+            f"OutputConfig(path=...) to stream it to disk, or save less with every=, "
+            f"boreholes= or fewer field_steps."
         )
         if (
             self.fls is not None

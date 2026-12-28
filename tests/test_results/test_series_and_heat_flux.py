@@ -17,6 +17,7 @@ as test_energy_flow_direction.py.
 side effect out of the repository working directory.
 """
 import logging
+import re
 import types
 from pathlib import Path
 
@@ -538,16 +539,24 @@ def test_memory_check_raises_before_first_step(
     two_bhe_series_model, env_props, env_series, tmp_path, monkeypatch
 ):
     """Output that does not fit in the free RAM stops the run before step 0,
-    with a message that points at history_path."""
+    with a message that names the field and time-series sizes and what to change."""
     monkeypatch.chdir(tmp_path)
     sim = _heat_flux_sim(
         two_bhe_series_model, env_props, env_series, {0: [0, 1]}, fls_aggregation=False
     )
     _mock_available(monkeypatch, 1)
 
-    with pytest.raises(MemoryError, match="history_path") as err:
+    with pytest.raises(MemoryError) as err:
         sim.run(series=True)
-    assert "fls_cache_dir" in str(err.value)  # increments are in RAM here
+    message = str(err.value)
+    assert re.search(
+        r"needs \d+\.\d\d GiB in RAM \(field: \d+\.\d\d GiB, time series: \d+\.\d\d GiB\)",
+        message,
+    )
+    assert "only 0.00 GiB are available" in message
+    for hint in ("OutputConfig(path=...)", "every=", "boreholes=", "field_steps"):
+        assert hint in message
+    assert "fls_cache_dir" in message  # increments are in RAM here
     assert not hasattr(sim, "q_nbhes")  # the run never started
 
 
@@ -560,9 +569,29 @@ def test_memory_check_skips_fls_advice_with_aggregation(
     sim = _heat_flux_sim(two_bhe_series_model, env_props, env_series, {0: [0, 1]})
     _mock_available(monkeypatch, 1)
 
-    with pytest.raises(MemoryError, match="history_path") as err:
+    with pytest.raises(MemoryError, match="OutputConfig") as err:
         sim.run(series=True)
     assert "fls_cache_dir" not in str(err.value)
+
+
+def test_memory_check_size_is_the_recorded_output(
+    two_bhe_series_model, env_props, env_series, tmp_path, monkeypatch
+):
+    """The check sizes exactly the field and time series the run records:
+    one byte short raises, the exact size runs."""
+    monkeypatch.chdir(tmp_path)
+    sim = _heat_flux_sim(two_bhe_series_model, env_props, env_series, {0: [0, 1]}, output=FULL)
+    results = sim.run(series=True)
+    # the field views share one block, which T_sup.base is
+    output_bytes = results["T_sup"].base.nbytes + sum(
+        results[name].nbytes for name in sim.output.variables
+    )
+
+    _mock_available(monkeypatch, output_bytes - 1)
+    with pytest.raises(MemoryError):
+        sim.run(series=True)
+    _mock_available(monkeypatch, output_bytes)
+    sim.run(series=True)
 
 
 def test_memory_check_passes_with_history_on_disk(
