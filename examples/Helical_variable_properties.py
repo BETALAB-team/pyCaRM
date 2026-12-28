@@ -161,21 +161,9 @@ def main():
     simulation = Simulation(
         model=model, envinput=env_input, timesteps=dt, n_steps=n_steps,
         envprops=env_props, mw_tot=mw_tot, Tf1=Tf1,
-        output=OutputConfig(field_steps="all"),
+        output=OutputConfig(field_steps=[10, 11, 150, 151, 276]),
     )
     results = simulation.run()
-
-    # full field at every step, as one (n_steps + 1, n_bhes, n_dof) array
-    field_shape = results["T_sup"].shape[:2]
-    T_history = np.concatenate(
-        [
-            results["T_sup"],
-            results["T_ground"].reshape(*field_shape, -1),
-            results["T_borehole"].reshape(*field_shape, -1),
-            results["T_inf"],
-        ],
-        axis=2,
-    )
 
     # -------------------------------------------------------------------------
     # Post-processing indices
@@ -183,19 +171,14 @@ def main():
 
     import matplotlib.pyplot as plt
 
-    nsup = m_mesh_sup + 1
-    nground = n_mesh * m_mesh
-    nb = n_mesh * props_b.n_equations
-    ninf = m_mesh_inf
     reference_borehole = 0
+    # row of each saved step in the field arrays
+    field_row = {step: i for i, step in enumerate(results["field_steps"])}
+    T_borehole = results["T_borehole"][:, reference_borehole]  # (n_field, m_mesh, n_equations)
 
     time = np.arange(dt, dt * (n_steps + 1), dt, dtype=np.float64)
 
     Tf1 = Tf1.reshape(-1)
-
-    slice_down = [nsup + nground + (props_b.n_equations * j) + (props_b.n_equations - 2) for j in range(m_mesh)]
-    slice_up = [nsup + nground + (props_b.n_equations * j) + (props_b.n_equations - 1) for j in range(m_mesh)]
-    slice_shell = [nsup + nground + props_b.id_shell + (props_b.n_equations * j) for j in range(m_mesh)]
 
     radius = np.linspace(D0/2, rn, n_mesh)
 
@@ -210,7 +193,7 @@ def main():
     # Plot: outlet/inlet fluid temperature over time
     # -------------------------------------------------------------------------
 
-    Tfout = T_history[1:, reference_borehole, nsup + nground + (props_b.n_equations - 1)]
+    Tfout = results["T_out"][:, reference_borehole]
 
     fig, ax = plt.subplots(figsize=(4, 3))
     ax.plot(time / 3600, Tfout, color="tab:red", label=r"$T_{f,out}$")
@@ -228,9 +211,9 @@ def main():
     # Plot: shell temperature vertical profile
     # -------------------------------------------------------------------------
 
-    Tshell_10  = T_history[11,  reference_borehole, slice_shell]
-    Tshell_150 = T_history[151, reference_borehole, slice_shell]
-    Tshell_276 = T_history[276, reference_borehole, slice_shell]
+    Tshell_10  = T_borehole[field_row[11],  :, props_b.id_shell]
+    Tshell_150 = T_borehole[field_row[151], :, props_b.id_shell]
+    Tshell_276 = T_borehole[field_row[276], :, props_b.id_shell]
 
     fig, ax = plt.subplots(figsize=(4, 3))
     ax.plot(Tshell_10,  depth, label='Step = 10')
@@ -249,12 +232,12 @@ def main():
     # Plot: fluid (down/up) temperature vertical profile
     # -------------------------------------------------------------------------
 
-    T_down_10= T_history[10, reference_borehole, slice_down]
-    T_down_150= T_history[150, reference_borehole, slice_down]
-    T_down_276= T_history[276, reference_borehole, slice_down]
-    T_up_10= T_history[10, reference_borehole, slice_up]
-    T_up_150= T_history[150, reference_borehole, slice_up]
-    T_up_276= T_history[276, reference_borehole, slice_up]
+    T_down_10= T_borehole[field_row[10], :, props_b.id_inlet]
+    T_down_150= T_borehole[field_row[150], :, props_b.id_inlet]
+    T_down_276= T_borehole[field_row[276], :, props_b.id_inlet]
+    T_up_10= T_borehole[field_row[10], :, props_b.id_outlet]
+    T_up_150= T_borehole[field_row[150], :, props_b.id_outlet]
+    T_up_276= T_borehole[field_row[276], :, props_b.id_outlet]
 
     fig, ax = plt.subplots(figsize=(4, 3))
     ax.plot(T_down_10, depth, color="tab:blue", linestyle="-", label="Step = 10")
@@ -278,7 +261,7 @@ def main():
 
     fig, axes = plt.subplots(1, 3, figsize=(12, 3))
 
-    T_all = np.array([T_history[steps, reference_borehole, nsup : nsup + nground]]).reshape(len(steps), m_mesh, n_mesh)
+    T_all = results["T_ground"][[field_row[step] for step in steps], reference_borehole]
     vmin, vmax = T_all.min(), T_all.max()
     x_ticks = np.round(np.linspace(r0, rn, 5), decimals=2)
     R, D = np.meshgrid(radius, depth)

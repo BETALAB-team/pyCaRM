@@ -17,7 +17,7 @@ from carm import EnvironmentalProperties, EnvironmentalTimeSeries
 from carm import Fluid
 from carm import GroundGeometry, GroundMesh
 from carm import PhysicalModel
-from carm import Simulation
+from carm import OutputConfig, Simulation
 
 
 def _synthetic_weather(n_steps: int, dt: float) -> tuple[np.ndarray, np.ndarray]:
@@ -140,6 +140,9 @@ def main():
     simulation = Simulation(
         model=model, envinput=env_input, timesteps=dt, n_steps=n_steps,
         envprops=env_props, mw_tot=mw_tot, Tf1=Tf1,
+        # path= streams the results to .npy files in results/ during the run
+        # (read them back with carm.load_results); omit it to keep them in RAM.
+        output=OutputConfig(path="results"),
     )
     results = simulation.run()
 
