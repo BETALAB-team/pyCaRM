@@ -9,10 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Breaking: `run()` returns a dict of named arrays chosen with
+  `Simulation(output=OutputConfig(...))`, in RAM or streamed to a directory
+  read back by `carm.load_results`; `T_history`, `run(history_path=)` and
+  `run(save_results=)` are removed.
 - Progress messages go through the standard `logging` module (logger
   `carm.simulation.solver`) instead of `print`, so they are hidden unless the
-  application turns logging on: running time and saved-results path at INFO,
-  the per-step Picard line of `HeatFluxMode` runs at DEBUG.
+  application turns logging on: running time at INFO, the per-step Picard
+  line of `HeatFluxMode` runs at DEBUG.
 - `T_ext`/`SolarRad` series longer than `n_steps` now raise a `UserWarning`
   instead of printing a message.
 

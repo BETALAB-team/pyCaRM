@@ -154,18 +154,18 @@ parallel (the default), ``n_groups = 1``:
         Tf1=Tf1,
     )
 
-    T_history = simulation.run()
+    results = simulation.run()
 
-``T_history`` has shape ``(n_steps + 1, n_bhes, n_dof)``, where index 0
-along the first axis is the initial condition. See :doc:`output` for how
-to extract temperatures of interest from this array.
+``results`` is a dictionary of named arrays. By default it holds the inlet
+and outlet fluid temperatures ``T_in``, ``T_out`` [°C] and the heat flux
+``q`` [W] of each borehole at every step, each of shape
+``(n_steps, n_bhes)``. Pass an ``OutputConfig`` as ``output=`` to save
+other quantities, the full temperature field, or to write the results to
+disk; see :doc:`output`.
 
 .. note::
-   ``run()`` does not write anything to disk unless asked: pass
-   ``save_results=True`` to also dump a timestamped ``.npz`` archive to a
-   ``results/`` directory. See ``examples/SingleUtube.py`` for a runnable
-   use of this option. When ``history_path`` is also passed (see
-   :doc:`output`), the archive stores that path instead of ``T_history``.
+   ``run()`` does not write anything to disk unless asked with
+   ``OutputConfig(path=...)``.
 
 Extracting the outlet temperature
 ----------------------------------
@@ -176,15 +176,8 @@ As a quick check, extract and plot the outlet fluid temperature over time:
 
     import matplotlib.pyplot as plt
 
-    m_mesh_sup = 4
-    n_mesh     = 20
-    m_mesh     = 40
-
-    nsup    = m_mesh_sup + 1
-    nground = n_mesh * m_mesh
-
-    Tfout = T_history[1:, 0, nsup + nground + (props_b.n_equations - 1)]
-    time  = np.arange(1, n_steps + 1) * dt / 3600   # [h]
+    Tfout = results["T_out"][:, 0]
+    time  = results["steps"] * dt / 3600   # [h]
 
     plt.plot(time, Tfout)
     plt.xlabel("Time [h]")
