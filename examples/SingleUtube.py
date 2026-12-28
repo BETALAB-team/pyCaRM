@@ -141,9 +141,7 @@ def main():
         model=model, envinput=env_input, timesteps=dt, n_steps=n_steps,
         envprops=env_props, mw_tot=mw_tot, Tf1=Tf1,
     )
-    # save_results=True writes a timestamped .npz to results/ (opt-in, off by
-    # default); omit it, or set it to False, to keep run() side-effect-free.
-    results = simulation.run(save_results=True)
+    results = simulation.run()
 
 
 if __name__ == "__main__":

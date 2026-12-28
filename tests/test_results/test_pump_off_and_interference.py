@@ -321,8 +321,8 @@ def test_series_water_input_updates_borehole_properties(
     ``_run_series``'s own soil-moisture update (mirroring the
     already-covered ``_run_parallel`` path exercised by
     examples/Helical_variable_properties.py), producing finite non-zero
-    property histories, and ``save_results=True`` must write them to the
-    .npz (the water_input branch of ``Simulation._save_results``)."""
+    property histories, which ``sim.results`` and ``results.npz`` (with
+    ``OutputConfig(path=...)``) both carry."""
     monkeypatch.chdir(tmp_path)
 
     T_ext = np.full(N_STEPS, 10.0, dtype=np.float64)
@@ -338,15 +338,14 @@ def test_series_water_input_updates_borehole_properties(
     sim = Simulation(
         model=two_bhe_irrigation_model, envprops=env_props, envinput=env_series_wet,
         timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=Tf1, groups=groups,
+        output=OutputConfig(path=tmp_path / "run"),
     )
-    sim.run(series=True, save_results=True)
+    sim.run(series=True)
 
     assert np.all(np.isfinite(sim.k_borehole_history))
     assert np.any(sim.k_borehole_history[N_STEPS // 2 :] != 0.0)
 
-    saved = list((tmp_path / "results").glob("*.npz"))
-    assert len(saved) == 1
-    with np.load(saved[0]) as data:
+    with np.load(tmp_path / "run" / "results.npz") as data:
         assert "water_content_borehole" in data
         assert "k_borehole" in data
     np.testing.assert_array_equal(sim.results["k_borehole"], sim.k_borehole_history)

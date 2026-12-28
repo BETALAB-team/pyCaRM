@@ -3,7 +3,8 @@
 Recorder of the saved output during a ``Simulation`` run.
 
 Fills the selected time series and the full temperature field, one row per
-saved step, from the state the solver has just converged.
+saved step, from the state the solver has just converged, in RAM or in
+``.npy`` files that ``load_results`` reads back.
 """
 
 from pathlib import Path
@@ -12,6 +13,69 @@ import numpy as np
 from numpy.typing import NDArray
 
 from .output_config import OutputConfig
+
+LAYOUT = ("nsup", "ninf", "m_mesh", "n_mesh", "n_equations")  # state vector layout in results.npz
+OUTPUT_FILES = ("T_in", "T_out", "T_bw", "q", "COP", "EER", "field")  # the .npy files a run can write
+
+
+def _field_views(field, nsup: int, ninf: int, m_mesh: int, n_mesh: int, n_equations: int) -> dict:
+    """``T_ground``, ``T_borehole``, ``T_sup``, ``T_inf``: views of the field block."""
+    n_field, n_sel, n_dof = field.shape
+    nm = m_mesh * n_mesh
+    nb = n_dof - nsup - nm - ninf
+    # the solver's order: layer j's nodes are contiguous (see carm/matrix/assembly.py)
+    return dict(
+        T_ground=field[:, :, nsup : nsup + nm].reshape(n_field, n_sel, m_mesh, n_mesh),
+        T_borehole=field[:, :, nsup + nm : nsup + nm + nb].reshape(
+            n_field, n_sel, nb // n_equations, n_equations
+        ),
+        T_sup=field[:, :, :nsup],
+        T_inf=field[:, :, nsup + nm + nb :],
+    )
+
+
+def load_results(path: str | Path) -> dict:
+    """
+    Read back the results a run saved with ``OutputConfig(path=path)``.
+
+    Parameters
+    ----------
+    path : str or Path
+        The ``OutputConfig.path`` directory of the run.
+
+    Returns
+    -------
+    dict
+        The same keys as ``Simulation.results``. The time series and the
+        field are float32, opened with ``mmap_mode="r"``; ``T_ground``,
+        ``T_borehole``, ``T_sup``, ``T_inf`` are views of ``field.npy``.
+
+    Raises
+    ------
+    FileNotFoundError
+        If ``results.npz`` is missing, as after a run that did not finish.
+        Its ``.npy`` files still hold every completed step and can be read
+        with ``np.load``.
+    """
+    path = Path(path)
+    try:
+        archive = np.load(path / "results.npz")
+    except FileNotFoundError:
+        raise FileNotFoundError(
+            f"No results.npz in {path}: the run that wrote this directory did not "
+            f"finish. Its .npy files hold every completed step and can still be "
+            f"read with np.load."
+        ) from None
+    with archive:
+        fixed = {key: archive[key] for key in archive.files}
+
+    variables = [str(name) for name in fixed.pop("variables")]
+    layout = {key: int(fixed.pop(key)) for key in LAYOUT}
+    results = {name: np.load(path / f"{name}.npy", mmap_mode="r") for name in variables}
+    if len(fixed["field_steps"]):
+        results.update(_field_views(np.load(path / "field.npy", mmap_mode="r"), **layout))
+    results.update(fixed)
+    return results
 
 
 class Recorder:
@@ -33,9 +97,12 @@ class Recorder:
         Solver borehole heat flux ``q_nbhes``, shape (n_steps, n_bhes) [W].
     cop, eer : NDArray[np.float64] or None
         Solver ``COP`` and ``EER``, shape (n_steps,), with ``HeatFluxMode``.
-    field_path : str, Path or None
-        ``None`` keeps the field block in RAM as float64; otherwise it is a
-        float32 ``.npy`` memmap at this path (parent folders created).
+
+    With ``output.path`` set, every series and the field block are float32
+    ``.npy`` memmaps in that directory (created if missing, files
+    overwritten, those of an earlier run removed), and ``finish`` writes
+    ``results.npz``; otherwise they are
+    float64 arrays in RAM.
 
     Attributes
     ----------
@@ -45,7 +112,7 @@ class Recorder:
     results : dict
         The selected series, the field views ``T_ground``, ``T_borehole``,
         ``T_sup``, ``T_inf`` (with ``field_steps``), ``steps``,
-        ``field_steps`` and ``boreholes``.
+        ``field_steps`` and ``boreholes``, then what ``finish`` adds.
     field : NDArray
         The field block, shape (n_field, n_sel, n_dof) [°C].
     """
@@ -59,7 +126,6 @@ class Recorder:
         q: NDArray[np.float64],
         cop: NDArray[np.float64] | None = None,
         eer: NDArray[np.float64] | None = None,
-        field_path: str | Path | None = None,
     ):
         ns = ground.m_mesh_sup + 1  # upper ground layers
         nm = ground.m_mesh * ground.n_mesh  # middle ground layers
@@ -76,41 +142,62 @@ class Recorder:
         self._outlet = top + borehole.id_outlet
         self._wall = top + np.arange(borehole.m_mesh) * borehole.n_equations + borehole.id_shell
 
+        self._path = None if output.path is None else Path(output.path)
+        if self._path is not None:
+            self._path.mkdir(parents=True, exist_ok=True)
+            # a previous run's files: results.npz goes first, so a crashed rerun is not read as finished
+            for name in ("results.npz", *(f"{v}.npy" for v in OUTPUT_FILES)):
+                (self._path / name).unlink(missing_ok=True)
+        self._layout = dict(
+            nsup=ns, ninf=ninf, m_mesh=ground.m_mesh, n_mesh=ground.n_mesh,
+            n_equations=borehole.n_equations,
+        )
+
         n_saved = n_steps // output.every
         n_sel = len(self._boreholes)
         self.series = {
-            name: np.empty((n_saved,) if name in ("COP", "EER") else (n_saved, n_sel))
+            name: self._new_array(name, (n_saved,) if name in ("COP", "EER") else (n_saved, n_sel))
             for name in output.variables
         }
-
-        shape = (len(output.field_steps), n_sel, n_dof)
-        if field_path is None:
-            self.field = np.empty(shape, dtype=np.float64)
-        else:
-            Path(field_path).parent.mkdir(parents=True, exist_ok=True)
-            self.field = np.lib.format.open_memmap(
-                field_path, mode="w+", dtype=np.float32, shape=shape
-            )
+        self.field = self._new_array("field", (len(output.field_steps), n_sel, n_dof))
 
         self.results = dict(self.series)
         if output.field_steps:
-            n_field = len(output.field_steps)
-            # the solver's order: layer j's nodes are contiguous (see carm/matrix/assembly.py)
-            self.results.update(
-                T_ground=self.field[:, :, ns : ns + nm].reshape(
-                    n_field, n_sel, ground.m_mesh, ground.n_mesh
-                ),
-                T_borehole=self.field[:, :, ns + nm : ns + nm + nb].reshape(
-                    n_field, n_sel, borehole.m_mesh, borehole.n_equations
-                ),
-                T_sup=self.field[:, :, :ns],
-                T_inf=self.field[:, :, ns + nm + nb :],
-            )
-        self.results.update(
+            self.results.update(_field_views(self.field, **self._layout))
+        self._fixed = dict(
             steps=np.arange(1, n_saved + 1) * output.every,
             field_steps=np.array(output.field_steps, dtype=np.int64),
             boreholes=self._boreholes.copy(),
         )
+        self.results.update(self._fixed)
+
+    def _new_array(self, name: str, shape: tuple) -> NDArray:
+        """A float64 array in RAM, or a float32 ``<name>.npy`` memmap in ``path``."""
+        if self._path is None:
+            return np.empty(shape, dtype=np.float64)
+        return np.lib.format.open_memmap(
+            self._path / f"{name}.npy", mode="w+", dtype=np.float32, shape=shape
+        )
+
+    def finish(self, **fixed: NDArray) -> dict:
+        """
+        Add the run's fixed entries (``timesteps``, ``rn_list``, ...) to
+        ``results`` and return it. With ``path``, flush the ``.npy`` files
+        and write them, with the layout ``load_results`` needs, to
+        ``results.npz``.
+        """
+        self.results.update(fixed)
+        if self._path is not None:
+            for array in (*self.series.values(), self.field):
+                array.flush()
+            np.savez(
+                self._path / "results.npz",
+                variables=np.array(list(self.series), dtype=str),
+                **self._fixed,
+                **fixed,
+                **self._layout,
+            )
+        return self.results
 
     def record(self, step: int, T_state: NDArray[np.float64]) -> None:
         """

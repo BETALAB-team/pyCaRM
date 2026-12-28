@@ -20,9 +20,8 @@ failing, regenerate the reference values by running this exact fixture
 through ``Simulation.run()`` and printing the checkpoints below, then
 update REF_* accordingly — do not just loosen the tolerance.
 
-``Simulation.run()`` unconditionally writes a ``results/*.npz`` file
-(``Simulation._save_results``); ``monkeypatch.chdir(tmp_path)`` keeps that
-side effect out of the repository working directory.
+``monkeypatch.chdir(tmp_path)`` keeps any file a run writes out of the
+repository working directory.
 """
 import numpy as np
 import pytest

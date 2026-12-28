@@ -24,10 +24,8 @@ borehole itself) may drift off 13 C for the whole simulated span. Any
 drift means something is generating or absorbing energy that shouldn't be
 there.
 
-``Simulation.run()`` can write a ``results/*.npz`` file when
-``save_results=True`` (``Simulation._save_results``); ``monkeypatch.
-chdir(tmp_path)`` keeps that possible side effect out of the repository
-working directory.
+``monkeypatch.chdir(tmp_path)`` keeps any file a run writes out of the
+repository working directory.
 """
 import numpy as np
 import pytest

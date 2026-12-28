@@ -30,7 +30,6 @@ from .recorder import Recorder
 from .factorization_cache import FactorizationCache
 
 from pathlib import Path
-from datetime import datetime
 
 import time
 import copy
@@ -138,10 +137,9 @@ class Simulation:
         always ``steps``, ``field_steps``, ``boreholes``, ``timesteps``,
         ``rn_list``, plus ``k_borehole``, ``cp_borehole``, ``rho_borehole``,
         ``water_content_borehole`` with ``water_input``. Row ``k`` of every
-        series is step ``(k + 1) * every``. float64, except the field when
-        ``run`` is given ``history_path``.
-    history_path : Path or None
-        File backing the field in the last ``run``, ``None`` when in RAM.
+        series is step ``(k + 1) * every``. float64 in RAM; with
+        ``output.path``, the series and the field are float32 ``.npy``
+        memmaps in that directory (see ``carm.load_results``).
     fls : FiniteLineSolution or None
         FLS thermal interference model. ``None`` in single-borehole mode.
     gr_p_varprops : SoilMoisture or None
@@ -199,7 +197,6 @@ class Simulation:
     T_bc: NDArray[np.float64] = field(init=False)  # boundary condition array
     results: dict = field(init=False)  # output of the last run
     fls: FiniteLineSolution | None = field(default=None, init=False)
-    history_path: Path | None = field(default=None, init=False)
 
     def __post_init__(self):
         # Tf1 calculation mode and field input check
@@ -378,8 +375,6 @@ class Simulation:
         self,
         parallel: bool | None = None,
         series: bool | None = None,
-        save_results: bool = False,
-        history_path: str | Path | None = None,
     ) -> dict:
         """
         Run the simulation in parallel or series mode.
@@ -394,22 +389,14 @@ class Simulation:
             Set to ``True`` to run in parallel mode (independent boreholes).
         series : bool or None
             Set to ``True`` to run in series mode (fluid outlet chaining).
-        save_results : bool
-            If ``True``, write a timestamped ``.npz`` archive of the results
-            to a ``results/`` directory (created if needed) in the current
-            working directory. ``False`` by default: the caller decides
-            whether and where to persist ``results``.
-            See ``examples/`` for how to save results manually.
-        history_path : str, Path or None
-            ``None`` (default) keeps the field (``output.field_steps``) in
-            RAM. When set, the field block (n_field, n_sel, n_dof) is written
-            step by step to a ``.npy`` file at this path. Values are stored
-            as float32; the calculation itself is unchanged.
 
         Returns
         -------
         dict
-            ``self.results``: the output selected by ``self.output``.
+            ``self.results``: the output selected by ``self.output``. With
+            ``output.path`` it is also written to that directory, one row
+            per saved step during the run and ``results.npz`` at the end;
+            ``carm.load_results`` reads it back.
 
         Raises
         ------
@@ -417,7 +404,7 @@ class Simulation:
             If both or neither flags are set, or if series groups are not defined.
         MemoryError
             Before the first step, if the selected output (float64, held in
-            RAM when ``history_path`` is ``None``) is larger than the available memory
+            RAM when ``output.path`` is ``None``) is larger than the available memory
             (``psutil.virtual_memory().available``). Only the output is
             counted, not the solver's own arrays (``q_nbhes``, the aggregation
             sums, ``qfluid`` in series mode, ``T_bc``), which grow with
@@ -427,7 +414,7 @@ class Simulation:
             and time-series sizes and suggests ``OutputConfig(path=...)``,
             ``every=``, ``boreholes=`` or fewer ``field_steps``, and
             ``fls_cache_dir=`` when full superposition holds the increments
-            in RAM. No check when ``history_path`` is set.
+            in RAM. No check when ``output.path`` is set.
 
         Examples
         --------
@@ -436,14 +423,12 @@ class Simulation:
         (n_steps, n_bhes)
         """
 
-        self._check_memory(history_path)
+        self._check_memory()
 
         if len(self.model.ground) > 1:
 
             if parallel is True and series is None:
-                return self._run_parallel(
-                    save_results=save_results, history_path=history_path
-                )
+                return self._run_parallel()
 
             elif parallel is None and series is True:
                 nodes = sorted(list(self.model.field._borehole_graph))
@@ -459,9 +444,7 @@ class Simulation:
                     if not all(b in neighbors[a] for a, b in zip(group, group[1:])):
                         raise ValueError("Some borehole can't be connected in series")
 
-                return self._run_series(
-                    save_results=save_results, history_path=history_path
-                )
+                return self._run_series()
 
             else:
                 raise ValueError(
@@ -473,9 +456,7 @@ class Simulation:
                     "Series and Parallel must be set as None when running single borehole configuration"
                 )
             else:
-                return self._run_parallel(
-                    save_results=save_results, history_path=history_path
-                )
+                return self._run_parallel()
 
     def _solve_borehole(
         self,
@@ -664,9 +645,9 @@ class Simulation:
 
         self._recorder.record(step + 1, currstate.T_state)
 
-    def _check_memory(self, history_path: str | Path | None) -> None:
+    def _check_memory(self) -> None:
         """Raise ``MemoryError`` if the selected output will not fit in the available RAM."""
-        if history_path is not None:
+        if self.output.path is not None:
             return
         gib = 1024**3
         ground = self.model.ground[0]
@@ -710,15 +691,14 @@ class Simulation:
             )
         raise MemoryError(message)
 
-    def _new_recorder(self, history_path: str | Path | None) -> Recorder:
+    def _new_recorder(self) -> Recorder:
         """
-        Build the recorder of this run, after ``q_nbhes`` is allocated. Also
-        sets ``self.history_path`` and releases the previous run's results
-        first, so that a rerun can reopen the same file.
+        Build the recorder of this run, after ``q_nbhes`` is allocated.
+        Releases the previous run's results first, so that a rerun can
+        reopen the same files.
         """
         self.results = None
         self._recorder = None
-        self.history_path = None if history_path is None else Path(history_path).resolve()
         return Recorder(
             self.output,
             self.n_steps,
@@ -727,37 +707,25 @@ class Simulation:
             self.q_nbhes,
             self.COP if self.heat_flux else None,
             self.EER if self.heat_flux else None,
-            field_path=self.history_path,
         )
 
-    def _finish_results(self, save_results: bool) -> dict:
+    def _finish_results(self) -> dict:
         """Add the fixed entries to the recorded output and store it as ``self.results``."""
-        results = self._recorder.results
-        results["timesteps"] = np.array(self.timesteps)
-        results["rn_list"] = np.array([gr_p.rn for gr_p in self.model.ground])
+        fixed = dict(
+            timesteps=np.array(self.timesteps),
+            rn_list=np.array([gr_p.rn for gr_p in self.model.ground]),
+        )
         if self.envinput.water_input is not None:
-            results.update(
+            fixed.update(
                 k_borehole=self.k_borehole_history.copy(),
                 cp_borehole=self.cp_borehole_history.copy(),
                 rho_borehole=self.rho_borehole_history.copy(),
                 water_content_borehole=self.wc_history_borehole.copy(),
             )
-
-        if self.history_path is not None:
-            self._recorder.field.flush()
-
-        self.results = results
-
-        if save_results:
-            self._save_results()
-
+        self.results = self._recorder.finish(**fixed)
         return self.results
 
-    def _run_parallel(
-        self,
-        save_results: bool = False,
-        history_path: str | Path | None = None,
-    ) -> dict:
+    def _run_parallel(self) -> dict:
         tic = time.time()  # start simulation
 
         model = self.model
@@ -777,7 +745,7 @@ class Simulation:
             (self.n_steps, n), dtype=np.float64
         )  # Borehole heat flux array, n_steps x n_bhes
 
-        self._recorder = self._new_recorder(history_path)
+        self._recorder = self._new_recorder()
 
         Tstartsup = self.T_sup_kusuda[0, :].ravel()
         Tstartmiddle = self.T_middle_kusuda[0, :].ravel()
@@ -878,13 +846,9 @@ class Simulation:
 
         logger.info("Simulation loop running time: %.2f seconds", toc - tic)
 
-        return self._finish_results(save_results)
+        return self._finish_results()
 
-    def _run_series(
-        self,
-        save_results: bool = False,
-        history_path: str | Path | None = None,
-    ) -> dict:
+    def _run_series(self) -> dict:
         tic = time.time()  # start simulation
 
         model = self.model
@@ -903,7 +867,7 @@ class Simulation:
 
         self.q_nbhes = np.zeros((self.n_steps, n), dtype=np.float64)  # fluid heat flux array, n_steps x n_bhes
 
-        self._recorder = self._new_recorder(history_path)
+        self._recorder = self._new_recorder()
 
         qfluid = copy.deepcopy(self.q_nbhes)
 
@@ -1022,7 +986,7 @@ class Simulation:
 
         logger.info("Simulation loop running time: %.2f seconds", toc - tic)
 
-        return self._finish_results(save_results)
+        return self._finish_results()
 
     def _props_calculation(self, step: int, borehole):
 
@@ -1047,57 +1011,3 @@ class Simulation:
         self.wc_history_borehole[step] = self.bh_p_varprops.Wvol_r
 
         return k_bh, cp_bh, rho_bh
-
-    def _save_results(self) -> None:
-
-        arrays = {
-            "T_f1": (self.Tf1.astype(np.float32) if self.Tf1 is not None else self.Tf1_groups.astype(np.float32)),
-            "T_bc": self.T_bc.astype(np.float32),
-            "rn_list": np.array(
-                [self.model.ground[i].rn for i in range(len(self.model.ground))]
-            ),
-            "n_steps": np.array(self.n_steps),
-            "timesteps": np.array(self.timesteps),
-        }
-
-        arrays.update(
-            {name: array.astype(np.float32) for name, array in self._recorder.series.items()}
-        )
-        if self.history_path is None:
-            arrays["field"] = self._recorder.field.astype(np.float32)
-        else:
-            # already on disk as float32: store where, not the data
-            arrays["history_path"] = np.array(str(self.history_path))
-
-        if self.envinput.water_input is not None:
-            arrays.update(
-                {
-                    "k_borehole": self.k_borehole_history.astype(np.float32),
-                    "cp_borehole": self.cp_borehole_history.astype(np.float32),
-                    "rho_borehole": self.rho_borehole_history.astype(np.float32),
-                    "water_content_borehole": self.wc_history_borehole.astype(
-                        np.float32
-                    ),
-                    "water_input": self.bh_p_varprops.water_input.astype(np.float32),
-                }
-            )
-
-        if self.heat_flux:
-            arrays.update(
-                {
-                    "COP": self.COP.astype(np.float32),
-                    "EER": self.EER.astype(np.float32),
-                    "Q_ground": self.Q_ground.astype(np.float32),
-                    "Q_buildings": self.heat_flux_mode.Q_buildings.astype(np.float32),
-                    "abs_err": self.abs_err.astype(np.float32),
-                }
-            )
-
-        output_dir = Path("results")
-        output_dir.mkdir(exist_ok=True)
-
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        output_path = output_dir / f"CaRM_results_{timestamp}"
-
-        np.savez_compressed(output_path, **arrays)
-        logger.info("Results saved to %s.npz", output_path)

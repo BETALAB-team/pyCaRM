@@ -16,9 +16,8 @@ _run_series/heat_flux_mode code paths are exercised end-to-end at a
 reduced scale in tests/test_results/test_series_and_heat_flux.py.
 
 matplotlib.use("Agg") avoids blocking on plt.show()/opening windows.
-Simulation.run() unconditionally writes results/*.npz
-(Simulation._save_results); monkeypatch.chdir(tmp_path) keeps that side
-effect out of the repository working directory.
+monkeypatch.chdir(tmp_path) keeps any file an example writes out of the
+repository working directory.
 """
 import importlib.util
 from pathlib import Path

@@ -21,9 +21,8 @@ independently, at high risk of encoding a wrong "expected" formula) — it
 checks sign and trend, which is enough to catch coupling/sign-convention
 regressions in the assembled system without duplicating solver internals.
 
-``Simulation.run()`` unconditionally writes a ``results/*.npz`` file
-(``Simulation._save_results``); ``monkeypatch.chdir(tmp_path)`` keeps that
-side effect out of the repository working directory.
+``monkeypatch.chdir(tmp_path)`` keeps any file a run writes out of the
+repository working directory.
 """
 import numpy as np
 import pytest
