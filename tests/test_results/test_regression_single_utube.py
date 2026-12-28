@@ -20,9 +20,8 @@ failing, regenerate the reference values by running this exact fixture
 through ``Simulation.run()`` and printing the checkpoints below, then
 update REF_* accordingly — do not just loosen the tolerance.
 
-``Simulation.run()`` unconditionally writes a ``results/*.npz`` file
-(``Simulation._save_results``); ``monkeypatch.chdir(tmp_path)`` keeps that
-side effect out of the repository working directory.
+``monkeypatch.chdir(tmp_path)`` keeps any file a run writes out of the
+repository working directory.
 """
 import numpy as np
 import pytest
@@ -39,12 +38,13 @@ from carm import (
     EnvironmentalProperties,
     EnvironmentalTimeSeries,
     Simulation,
+    OutputConfig,
 )
 
 N_STEPS = 48
 
 # Reference values captured on 2026-07-28 from the configuration defined
-# in this file (see the `t_history` fixture below).
+# in this file (see the `results` fixture below).
 REF_TS_STEP1 = 10.815172036112143
 REF_TS_STEP24 = 10.444300512621506
 REF_TS_STEP48 = 10.71112945491945
@@ -110,7 +110,7 @@ def tf1():
 
 
 @pytest.fixture
-def t_history(model, fluid, mw_tot, tf1, tmp_path, monkeypatch):
+def results(model, fluid, mw_tot, tf1, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
 
     env_props = EnvironmentalProperties(
@@ -124,39 +124,39 @@ def t_history(model, fluid, mw_tot, tf1, tmp_path, monkeypatch):
     sim = Simulation(
         model=model, envprops=env_props, envinput=env_series,
         timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=tf1,
+        output=OutputConfig(field_steps="all"),
     )
     return sim.run()
 
 
-def test_surface_temperature_checkpoints(t_history):
-    assert t_history[1, 0, 0] == pytest.approx(REF_TS_STEP1, rel=1e-6)
-    assert t_history[24, 0, 0] == pytest.approx(REF_TS_STEP24, rel=1e-6)
-    assert t_history[48, 0, 0] == pytest.approx(REF_TS_STEP48, rel=1e-6)
+def test_surface_temperature_checkpoints(results):
+    T_sup = results["T_sup"]
+    assert T_sup[1, 0, 0] == pytest.approx(REF_TS_STEP1, rel=1e-6)
+    assert T_sup[24, 0, 0] == pytest.approx(REF_TS_STEP24, rel=1e-6)
+    assert T_sup[48, 0, 0] == pytest.approx(REF_TS_STEP48, rel=1e-6)
 
 
-def test_fluid_outlet_checkpoints(t_history, model):
-    ns = model.ground[0].m_mesh_sup + 1
-    nm = model.ground[0].n_mesh * model.ground[0].m_mesh
+def test_fluid_outlet_checkpoints(results, model):
     id_outlet = model.borehole.id_outlet
+    T_borehole = results["T_borehole"]
 
-    assert t_history[1, 0, ns + nm + id_outlet] == pytest.approx(REF_TFOUT_STEP1, rel=1e-6)
-    assert t_history[24, 0, ns + nm + id_outlet] == pytest.approx(REF_TFOUT_STEP24, rel=1e-6)
-    assert t_history[48, 0, ns + nm + id_outlet] == pytest.approx(REF_TFOUT_STEP48, rel=1e-6)
-
-
-def test_ground_first_cell_checkpoints(t_history, model):
-    ns = model.ground[0].m_mesh_sup + 1
-    assert t_history[1, 0, ns] == pytest.approx(REF_TGROUND_FIRST_CELL_STEP1, rel=1e-6)
-    assert t_history[24, 0, ns] == pytest.approx(REF_TGROUND_FIRST_CELL_STEP24, rel=1e-6)
-    assert t_history[48, 0, ns] == pytest.approx(REF_TGROUND_FIRST_CELL_STEP48, rel=1e-6)
+    assert T_borehole[1, 0, 0, id_outlet] == pytest.approx(REF_TFOUT_STEP1, rel=1e-6)
+    assert T_borehole[24, 0, 0, id_outlet] == pytest.approx(REF_TFOUT_STEP24, rel=1e-6)
+    assert T_borehole[48, 0, 0, id_outlet] == pytest.approx(REF_TFOUT_STEP48, rel=1e-6)
+    assert results["T_out"][[0, 23, 47], 0] == pytest.approx(
+        [REF_TFOUT_STEP1, REF_TFOUT_STEP24, REF_TFOUT_STEP48], rel=1e-6
+    )
 
 
-def test_qfluid_checkpoints(t_history, model, fluid, mw_tot, tf1):
-    ns = model.ground[0].m_mesh_sup + 1
-    nm = model.ground[0].n_mesh * model.ground[0].m_mesh
-    id_outlet = model.borehole.id_outlet
+def test_ground_first_cell_checkpoints(results):
+    T_ground = results["T_ground"]
+    assert T_ground[1, 0, 0, 0] == pytest.approx(REF_TGROUND_FIRST_CELL_STEP1, rel=1e-6)
+    assert T_ground[24, 0, 0, 0] == pytest.approx(REF_TGROUND_FIRST_CELL_STEP24, rel=1e-6)
+    assert T_ground[48, 0, 0, 0] == pytest.approx(REF_TGROUND_FIRST_CELL_STEP48, rel=1e-6)
 
-    Tfout = t_history[1:, 0, ns + nm + id_outlet]
+
+def test_qfluid_checkpoints(results, fluid, mw_tot, tf1):
+    Tfout = results["T_out"][:, 0]
     q_fluid = mw_tot[0] * fluid.cp_w * (tf1[0] - Tfout)
 
     assert q_fluid[0] == pytest.approx(REF_QFLUID_STEP1, rel=1e-6)

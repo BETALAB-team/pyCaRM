@@ -37,10 +37,7 @@ autodoc_typehints = 'description'
 
 autodoc_default_options = {
     'members': True,
-    'undoc-members': False,
-    'inherited-members': False,
     'show-inheritance': True,
-    'special-members': False,
     'exclude-members': '__dict__,__weakref__,__dataclass_fields__,__dataclass_params__,__init__',
 }
 

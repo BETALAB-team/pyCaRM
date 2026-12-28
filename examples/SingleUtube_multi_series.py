@@ -24,7 +24,7 @@ from carm import FieldInput
 from carm import Fluid
 from carm import GroundGeometry, GroundMesh
 from carm import PhysicalModel
-from carm import Simulation
+from carm import OutputConfig, Simulation
 
 
 def _synthetic_weather(n_steps: int, dt: float) -> tuple[np.ndarray, np.ndarray]:
@@ -167,27 +167,23 @@ def main():
         model=model, envinput=env_input, timesteps=dt, n_steps=n_steps,
         envprops=env_props, mw_tot=mw_tot, Tf1=Tf1,
         groups=groups,
+        output=OutputConfig(field_steps=[10, 11, 151, 250, 276]),
     )
-    T_history = simulation.run(series=True)
+    results = simulation.run(series=True)
 
     # -------------------------------------------------------------------------
     # Post-processing indices
     # -------------------------------------------------------------------------
 
-    # T_history shape: (n_steps + 1, n_bhes, n_dof)
-    # n_dof layout: [sup | ground | borehole | inf]
-    # within borehole block: n_equations * m_mesh nodes
+    # results["T_borehole"] shape: (n_field, n_bhes, m_mesh, n_equations)
     # within each node block: [shell, ..., fluid_down, fluid_up]
-    nsup    = m_mesh_sup + 1
-    nground = n_mesh * m_mesh
     reference_borehole = 0
+    # row of each saved step in the field arrays
+    field_row = {step: i for i, step in enumerate(results["field_steps"])}
+    T_borehole = results["T_borehole"]
 
     time  = np.arange(dt, dt * (n_steps + 1), dt, dtype=np.float64)
     depth = np.arange(-L_sup, -L_sup - model.ground[0].dz * m_mesh, -model.ground[0].dz)
-
-    slice_shell = [nsup + nground + j * props_b.n_equations for j in range(m_mesh)]
-    slice_down  = [nsup + nground + j * props_b.n_equations + (props_b.n_equations - 2) for j in range(m_mesh)]
-    slice_up    = [nsup + nground + j * props_b.n_equations + (props_b.n_equations - 1) for j in range(m_mesh)]
 
     # boreholes in group_0
     Bhe0, Bhe1, Bhe2 = groups["group_0"]
@@ -202,7 +198,7 @@ def main():
     # Plot: outlet fluid temperature over time
     # -------------------------------------------------------------------------
 
-    Tfout = T_history[1:, reference_borehole, nsup + nground + (props_b.n_equations - 1)]
+    Tfout = results["T_out"][:, reference_borehole]
 
     fig, ax = plt.subplots(figsize=(4, 3))
     ax.plot(time / 3600, Tfout)
@@ -217,15 +213,15 @@ def main():
     # Plot: shell temperature vertical profile — group_0
     # -------------------------------------------------------------------------
 
-    Tshell0_10  = T_history[11,  Bhe0, slice_shell]
-    Tshell0_150 = T_history[151, Bhe0, slice_shell]
-    Tshell0_276 = T_history[276, Bhe0, slice_shell]
-    Tshell1_10  = T_history[11,  Bhe1, slice_shell]
-    Tshell1_150 = T_history[151, Bhe1, slice_shell]
-    Tshell1_276 = T_history[276, Bhe1, slice_shell]
-    Tshell2_10  = T_history[11,  Bhe2, slice_shell]
-    Tshell2_150 = T_history[151, Bhe2, slice_shell]
-    Tshell2_276 = T_history[276, Bhe2, slice_shell]
+    Tshell0_10  = T_borehole[field_row[11],  Bhe0, :, props_b.id_shell]
+    Tshell0_150 = T_borehole[field_row[151], Bhe0, :, props_b.id_shell]
+    Tshell0_276 = T_borehole[field_row[276], Bhe0, :, props_b.id_shell]
+    Tshell1_10  = T_borehole[field_row[11],  Bhe1, :, props_b.id_shell]
+    Tshell1_150 = T_borehole[field_row[151], Bhe1, :, props_b.id_shell]
+    Tshell1_276 = T_borehole[field_row[276], Bhe1, :, props_b.id_shell]
+    Tshell2_10  = T_borehole[field_row[11],  Bhe2, :, props_b.id_shell]
+    Tshell2_150 = T_borehole[field_row[151], Bhe2, :, props_b.id_shell]
+    Tshell2_276 = T_borehole[field_row[276], Bhe2, :, props_b.id_shell]
 
     fig, axes = plt.subplots(1, 3, figsize=(12, 3))
     ax1, ax2, ax3 = axes
@@ -260,26 +256,26 @@ def main():
     # Plot: fluid (down/up) temperature vertical profile — group_0
     # -------------------------------------------------------------------------
 
-    T_down0_10  = T_history[11,  Bhe0, slice_down]
-    T_down0_150 = T_history[151, Bhe0, slice_down]
-    T_down0_276 = T_history[276, Bhe0, slice_down]
-    T_up0_10    = T_history[11,  Bhe0, slice_up]
-    T_up0_150   = T_history[151, Bhe0, slice_up]
-    T_up0_276   = T_history[276, Bhe0, slice_up]
+    T_down0_10  = T_borehole[field_row[11],  Bhe0, :, props_b.id_inlet]
+    T_down0_150 = T_borehole[field_row[151], Bhe0, :, props_b.id_inlet]
+    T_down0_276 = T_borehole[field_row[276], Bhe0, :, props_b.id_inlet]
+    T_up0_10    = T_borehole[field_row[11],  Bhe0, :, props_b.id_outlet]
+    T_up0_150   = T_borehole[field_row[151], Bhe0, :, props_b.id_outlet]
+    T_up0_276   = T_borehole[field_row[276], Bhe0, :, props_b.id_outlet]
 
-    T_down1_10  = T_history[11,  Bhe1, slice_down]
-    T_down1_150 = T_history[151, Bhe1, slice_down]
-    T_down1_276 = T_history[276, Bhe1, slice_down]
-    T_up1_10    = T_history[11,  Bhe1, slice_up]
-    T_up1_150   = T_history[151, Bhe1, slice_up]
-    T_up1_276   = T_history[276, Bhe1, slice_up]
+    T_down1_10  = T_borehole[field_row[11],  Bhe1, :, props_b.id_inlet]
+    T_down1_150 = T_borehole[field_row[151], Bhe1, :, props_b.id_inlet]
+    T_down1_276 = T_borehole[field_row[276], Bhe1, :, props_b.id_inlet]
+    T_up1_10    = T_borehole[field_row[11],  Bhe1, :, props_b.id_outlet]
+    T_up1_150   = T_borehole[field_row[151], Bhe1, :, props_b.id_outlet]
+    T_up1_276   = T_borehole[field_row[276], Bhe1, :, props_b.id_outlet]
 
-    T_down2_10  = T_history[11,  Bhe2, slice_down]
-    T_down2_150 = T_history[151, Bhe2, slice_down]
-    T_down2_276 = T_history[276, Bhe2, slice_down]
-    T_up2_10    = T_history[11,  Bhe2, slice_up]
-    T_up2_150   = T_history[151, Bhe2, slice_up]
-    T_up2_276   = T_history[276, Bhe2, slice_up]
+    T_down2_10  = T_borehole[field_row[11],  Bhe2, :, props_b.id_inlet]
+    T_down2_150 = T_borehole[field_row[151], Bhe2, :, props_b.id_inlet]
+    T_down2_276 = T_borehole[field_row[276], Bhe2, :, props_b.id_inlet]
+    T_up2_10    = T_borehole[field_row[11],  Bhe2, :, props_b.id_outlet]
+    T_up2_150   = T_borehole[field_row[151], Bhe2, :, props_b.id_outlet]
+    T_up2_276   = T_borehole[field_row[276], Bhe2, :, props_b.id_outlet]
 
     fig, axes = plt.subplots(1, 3, figsize=(12, 3))
     ax1, ax2, ax3 = axes
@@ -323,7 +319,6 @@ def main():
     # Plot: ground temperature heatmap
     # -------------------------------------------------------------------------
 
-    nsup = m_mesh_sup + 1
     steps = [10, 250, 276]
     bhes = [0, 1, 2]
     r0 = model.ground[0].r0
@@ -332,7 +327,7 @@ def main():
 
     fig, axes = plt.subplots(3, 3, figsize=(12, 9))
 
-    T_all = T_history[np.ix_(steps, bhes)][:, :, nsup : nsup + nground ].reshape(len(steps), len(bhes), m_mesh, n_mesh)
+    T_all = results["T_ground"][np.ix_([field_row[step] for step in steps], bhes)]
 
     vmin, vmax = T_all.min(), T_all.max()
 

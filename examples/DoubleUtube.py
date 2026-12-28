@@ -145,7 +145,7 @@ def main():
         model=model, envinput=env_input, timesteps=dt, n_steps=n_steps,
         envprops=env_props, mw_tot=mw_tot, Tf1=Tf1,
     )
-    T_history = simulation.run()
+    results = simulation.run()
 
 
 if __name__ == "__main__":

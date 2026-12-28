@@ -129,7 +129,7 @@ When ``heat_flux_mode`` is set:
        envprops=env_props, mw_tot=mw_tot, Tf1=None,
        heat_flux_mode=heat_flux_mode,
    )
-   T_history = simulation.run(parallel=True)  # or series=True with groups defined
+   results = simulation.run(parallel=True)  # or series=True with groups defined
 
 .. note::
 
@@ -141,14 +141,15 @@ When ``heat_flux_mode`` is set:
 Output
 ------
 
-When ``heat_flux_mode`` is set, the following arrays are populated, and
-included in the ``.npz`` archive if ``run(..., save_results=True)`` is used:
+When ``heat_flux_mode`` is set, the results dictionary holds ``COP`` and
+``EER`` by default (see :doc:`output`): the heat pump performance
+coefficients per saved step, ``NaN`` where the corresponding mode is not
+active. Two more arrays, one value per step, are available as attributes of
+the ``Simulation`` after the run, but are not saved:
 
-- ``COP``, ``EER``: heat pump performance coefficients per timestep (``NaN``
-  where the corresponding mode is not active).
-- ``Q_ground``: heat exchanged with the ground per timestep.
-- ``abs_err``: Picard iteration residual at convergence (or at the last
-  iteration if the maximum was reached).
+- ``simulation.Q_ground``: heat exchanged with the ground per timestep.
+- ``simulation.abs_err``: Picard iteration residual at convergence (or at
+  the last iteration if the maximum was reached).
 
 References
 ----------

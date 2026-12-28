@@ -186,21 +186,18 @@ def main():
         heat_flux_mode=heat_flux_mode,
         groups=groups,
     )
-    T_history = simulation.run(series=True)
+    results = simulation.run(series=True)
 
     # -------------------------------------------------------------------------
     # Post-processing indices
     # -------------------------------------------------------------------------
 
-    # T_history shape: (n_steps + 1, n_bhes, n_dof)
-    nsup = m_mesh_sup + 1
-    nground = n_mesh * m_mesh
     reference_borehole = 0
 
     time = np.arange(dt, dt * (n_steps + 1), dt, dtype=np.float64)
 
-    Tfout = T_history[1:, reference_borehole, nsup + nground + (props_b.n_equations - 1)]
-    q_extracted = simulation.q_nbhes[:, reference_borehole]
+    Tfout = results["T_out"][:, reference_borehole]
+    q_extracted = results["q"][:, reference_borehole]
 
     # -------------------------------------------------------------------------
     # Plot: field layout

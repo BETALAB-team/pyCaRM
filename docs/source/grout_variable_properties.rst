@@ -21,6 +21,7 @@ correlations for thermal conductivity, heat capacity, and density.
 .. autoclass:: carm.properties.SoilMoisture
    :members:
    :undoc-members:
+   :no-index:
 
 
 When to use it

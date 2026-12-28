@@ -21,9 +21,8 @@ independently, at high risk of encoding a wrong "expected" formula) — it
 checks sign and trend, which is enough to catch coupling/sign-convention
 regressions in the assembled system without duplicating solver internals.
 
-``Simulation.run()`` unconditionally writes a ``results/*.npz`` file
-(``Simulation._save_results``); ``monkeypatch.chdir(tmp_path)`` keeps that
-side effect out of the repository working directory.
+``monkeypatch.chdir(tmp_path)`` keeps any file a run writes out of the
+repository working directory.
 """
 import numpy as np
 import pytest
@@ -107,13 +106,7 @@ def _run(model, env_props, env_series, fluid, Tf1_value, tmp_path, monkeypatch):
         model=model, envprops=env_props, envinput=env_series,
         timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=Tf1,
     )
-    T_history = sim.run()
-
-    ns = model.ground[0].m_mesh_sup + 1
-    nm = model.ground[0].n_mesh * model.ground[0].m_mesh
-    id_outlet = model.borehole.id_outlet
-
-    Tfout = T_history[1:, 0, ns + nm + id_outlet]
+    Tfout = sim.run()["T_out"][:, 0]
     q_fluid = mw_tot[0] * fluid.cp_w * (Tf1[0] - Tfout)
     return q_fluid
 

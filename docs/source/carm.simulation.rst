@@ -10,7 +10,6 @@ carm.simulation.solver module
 .. automodule:: carm.simulation.solver
    :members:
    :show-inheritance:
-   :undoc-members:
 
 carm.simulation.heat\_flux\_mode module
 ----------------------------------------
@@ -18,12 +17,15 @@ carm.simulation.heat\_flux\_mode module
 .. automodule:: carm.simulation.heat_flux_mode
    :members:
    :show-inheritance:
-   :undoc-members:
 
-Module contents
----------------
+carm.simulation.output\_config module
+---------------------------------------
 
-.. automodule:: carm.simulation
+.. automodule:: carm.simulation.output_config
    :members:
    :show-inheritance:
-   :undoc-members:
+
+carm.simulation.recorder module
+-------------------------------
+
+.. autofunction:: carm.simulation.recorder.load_results

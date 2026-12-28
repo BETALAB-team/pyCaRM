@@ -12,13 +12,14 @@ tests/test_examples_smoke.py). This file runs the same code paths at a
 small, fast scale and checks physical direction/sanity, in the same style
 as test_energy_flow_direction.py.
 
-``Simulation.run()`` unconditionally writes a ``results/*.npz`` file
-(``Simulation._save_results``); ``monkeypatch.chdir(tmp_path)`` keeps that
-side effect out of the repository working directory.
+``monkeypatch.chdir(tmp_path)`` keeps any file a run writes out of the
+repository working directory.
 """
+import gc
 import logging
+import re
+import sys
 import types
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -37,6 +38,8 @@ from carm import (
     EnvironmentalTimeSeries,
     Simulation,
     HeatFluxMode,
+    OutputConfig,
+    load_results,
 )
 
 N_STEPS = 24
@@ -371,9 +374,8 @@ def test_series_heat_flux_rejection_gives_positive_q_ground(
     """Same EER (cooling) branch as
     test_heat_flux_rejection_gives_positive_q_ground, but for _run_series:
     the series Picard loop has its own, separate 'elif Q_buildings < 0'
-    block. Also exercises save_results=True end-to-end for a series +
-    heat_flux run (writes COP/EER/Q_ground/Q_buildings/abs_err into the
-    saved .npz, a branch no other test in the suite reaches for series)."""
+    block. Also checks that a series + heat_flux run saves COP and EER by
+    default."""
     monkeypatch.chdir(tmp_path)
 
     groups = {0: [0, 1]}
@@ -387,7 +389,7 @@ def test_series_heat_flux_rejection_gives_positive_q_ground(
         timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=None, groups=groups,
         heat_flux_mode=heat_flux_mode,
     )
-    sim.run(series=True, save_results=True)
+    results = sim.run(series=True)
 
     assert np.all(np.isfinite(sim.EER[1:]))
     assert np.all(sim.EER[1:] > 1.0)
@@ -395,11 +397,8 @@ def test_series_heat_flux_rejection_gives_positive_q_ground(
     assert np.all(sim.q_nbhes[1:, 0] > 0.0)
     assert np.all(sim.q_nbhes[1:, 1] > 0.0)
 
-    saved = list((tmp_path / "results").glob("*.npz"))
-    assert len(saved) == 1
-    with np.load(saved[0]) as data:
-        assert "COP" in data
-        assert "EER" in data
+    np.testing.assert_array_equal(results["COP"], sim.COP)
+    np.testing.assert_array_equal(results["EER"], sim.EER)
 
 
 def test_heat_flux_picard_not_converging_logs_warning(
@@ -436,8 +435,11 @@ def test_heat_flux_picard_not_converging_logs_warning(
 
 
 # ============================================================
-# Disk-backed T_history (run(history_path=...))
+# Results on disk (OutputConfig(path=...))
 # ============================================================
+
+FULL = OutputConfig(variables="all", field_steps="all")
+
 
 def _heat_flux_sim(model, env_props, env_series, groups, **kwargs):
     n_rows = 1 if groups is not None else 2
@@ -453,56 +455,130 @@ def _heat_flux_sim(model, env_props, env_series, groups, **kwargs):
     )
 
 
+def test_path_writes_one_file_per_series_the_field_and_results(
+    two_bhe_series_model, env_props, env_series, tmp_path, monkeypatch
+):
+    """OutputConfig(path=...) creates the directory and writes a float32 .npy
+    per selected series, field.npy and results.npz, and nothing else."""
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / "out" / "run"
+    output = OutputConfig(variables=["T_out", "q", "COP"], field_steps=[0, 5], path=path)
+    sim = _heat_flux_sim(two_bhe_series_model, env_props, env_series, {0: [0, 1]}, output=output)
+    sim.run(series=True)
+
+    assert sorted(p.name for p in path.iterdir()) == [
+        "COP.npy", "T_out.npy", "field.npy", "q.npy", "results.npz"
+    ]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["out"]
+    assert np.load(path / "T_out.npy").dtype == np.float32
+    assert np.load(path / "field.npy").shape[:2] == (2, 2)  # 2 field steps, 2 boreholes
+
+
 @pytest.mark.parametrize("mode", ["series", "parallel"])
-def test_history_on_disk_matches_in_ram(
+def test_load_results_matches_the_run_in_ram(
     two_bhe_series_model, env_props, env_series, tmp_path, monkeypatch, mode
 ):
-    """With history_path the history is a float32 .npy memmap holding the
-    in-RAM float64 history rounded to float32: the run itself is unchanged."""
+    """load_results gives back the keys of the in-RAM run, with the time
+    series and the field rounded to float32; sim.results holds the same
+    memmaps, and the run itself is unchanged."""
     monkeypatch.chdir(tmp_path)
     groups = {0: [0, 1]} if mode == "series" else None
 
-    in_ram = _heat_flux_sim(two_bhe_series_model, env_props, env_series, groups)
+    in_ram = _heat_flux_sim(two_bhe_series_model, env_props, env_series, groups, output=FULL)
     in_ram.run(**{mode: True})
-    on_disk = _heat_flux_sim(two_bhe_series_model, env_props, env_series, groups)
-    path = tmp_path / "out" / "history.npy"
-    on_disk.run(**{mode: True}, history_path=path)
+    path = tmp_path / "run"
+    on_disk = _heat_flux_sim(
+        two_bhe_series_model, env_props, env_series, groups,
+        output=OutputConfig(variables="all", field_steps="all", path=path),
+    )
+    on_disk.run(**{mode: True})
+    loaded = load_results(path)
 
-    assert in_ram.T_history.dtype == np.float64
-    assert isinstance(on_disk.T_history, np.memmap)
-    np.testing.assert_array_equal(np.load(path), in_ram.T_history.astype(np.float32))
+    assert list(loaded) == list(in_ram.results)
+    assert isinstance(on_disk.results["T_out"], np.memmap)
+    assert isinstance(loaded["T_ground"].base, np.memmap)
+    for key, expected in in_ram.results.items():
+        if key in on_disk.output.variables or key.startswith("T_"):
+            expected = expected.astype(np.float32)
+            np.testing.assert_array_equal(on_disk.results[key], expected, err_msg=key)
+        np.testing.assert_array_equal(loaded[key], expected, err_msg=key)
     np.testing.assert_array_equal(on_disk.q_nbhes, in_ram.q_nbhes)
 
 
-def test_history_on_disk_save_results_stores_path(
+def test_no_path_writes_nothing(
     two_bhe_series_model, env_props, env_series, tmp_path, monkeypatch
 ):
-    """The .npz archive stores where the history is, not the history itself."""
+    """Without path the run leaves the working directory empty."""
     monkeypatch.chdir(tmp_path)
-    sim = _heat_flux_sim(two_bhe_series_model, env_props, env_series, {0: [0, 1]})
-    path = tmp_path / "history.npy"
-    sim.run(series=True, save_results=True, history_path=path)
+    sim = _heat_flux_sim(two_bhe_series_model, env_props, env_series, {0: [0, 1]}, output=FULL)
+    sim.run(series=True)
 
-    (saved,) = (tmp_path / "results").glob("*.npz")
-    with np.load(saved) as data:
-        assert "T_history" not in data
-        assert Path(str(data["history_path"])) == path.resolve()
-        assert "T_f1" in data
+    assert list(tmp_path.iterdir()) == []
 
 
-def test_history_on_disk_rerun_same_path(
+def test_rerun_into_the_same_path_overwrites(
     two_bhe_series_model, env_props, env_series, tmp_path, monkeypatch
 ):
-    """A second run of the same Simulation to the same path overwrites the
-    file (the previous run's map is released first, needed on Windows)."""
+    """A second run into the same path replaces the first one's files, once
+    the first run's results are released (needed on Windows)."""
     monkeypatch.chdir(tmp_path)
-    sim = _heat_flux_sim(two_bhe_series_model, env_props, env_series, {0: [0, 1]})
-    path = tmp_path / "history.npy"
-    sim.run(series=True, history_path=path)
-    first = np.array(sim.T_history)
-    sim.run(series=True, history_path=path)
+    path = tmp_path / "run"
+    first = _heat_flux_sim(
+        two_bhe_series_model, env_props, env_series, {0: [0, 1]},
+        output=OutputConfig(variables="all", field_steps="all", path=path),
+    )
+    first.run(series=True)
+    del first
+    gc.collect()
+    second = _heat_flux_sim(
+        two_bhe_series_model, env_props, env_series, {0: [0, 1]},
+        output=OutputConfig(variables=["T_out"], boreholes=[1], every=2, path=path),
+    )
+    second.run(series=True)
+    loaded = load_results(path)
 
-    np.testing.assert_array_equal(np.load(path), first)
+    assert sorted(p.name for p in path.iterdir()) == ["T_out.npy", "field.npy", "results.npz"]
+    assert [key for key in loaded if key.startswith("T_")] == ["T_out"]
+    assert loaded["T_out"].shape == (N_STEPS // 2, 1)
+    np.testing.assert_array_equal(loaded["T_out"], second.results["T_out"])
+    np.testing.assert_array_equal(loaded["boreholes"], [1])
+    assert len(loaded["field_steps"]) == 0
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows refuses to replace a mapped file")
+def test_rerun_into_a_path_still_open_raises(
+    two_bhe_series_model, env_props, env_series, tmp_path, monkeypatch
+):
+    """On Windows, a run into a path whose files an earlier run's results
+    still map raises an error that says how to avoid it."""
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / "run"
+    output = OutputConfig(variables="all", path=path)
+    first = _heat_flux_sim(two_bhe_series_model, env_props, env_series, {0: [0, 1]}, output=output)
+    first.run(series=True)
+    second = _heat_flux_sim(two_bhe_series_model, env_props, env_series, {0: [0, 1]}, output=output)
+
+    with pytest.raises(PermissionError, match=r"still open.*different OutputConfig\(path=\.\.\.\)"):
+        second.run(series=True)
+
+
+def test_load_results_without_results_npz_raises(
+    two_bhe_series_model, env_props, env_series, tmp_path, monkeypatch
+):
+    """A directory without results.npz (a run that did not finish) raises an
+    error that says the .npy files are still readable."""
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / "run"
+    sim = _heat_flux_sim(
+        two_bhe_series_model, env_props, env_series, {0: [0, 1]},
+        output=OutputConfig(path=path),
+    )
+    sim.run(series=True)
+    (path / "results.npz").unlink()
+
+    with pytest.raises(FileNotFoundError, match=r"results\.npz.*np\.load"):
+        load_results(path)
+    assert np.load(path / "T_out.npy").shape == (N_STEPS, 2)
 
 
 # ============================================================
@@ -519,17 +595,25 @@ def _mock_available(monkeypatch, n_bytes):
 def test_memory_check_raises_before_first_step(
     two_bhe_series_model, env_props, env_series, tmp_path, monkeypatch
 ):
-    """A history that does not fit in the free RAM stops the run before step 0,
-    with a message that points at history_path."""
+    """Output that does not fit in the free RAM stops the run before step 0,
+    with a message that names the field and time-series sizes and what to change."""
     monkeypatch.chdir(tmp_path)
     sim = _heat_flux_sim(
         two_bhe_series_model, env_props, env_series, {0: [0, 1]}, fls_aggregation=False
     )
     _mock_available(monkeypatch, 1)
 
-    with pytest.raises(MemoryError, match="history_path") as err:
+    with pytest.raises(MemoryError) as err:
         sim.run(series=True)
-    assert "fls_cache_dir" in str(err.value)  # increments are in RAM here
+    message = str(err.value)
+    assert re.search(
+        r"needs \d+\.\d\d GiB in RAM \(field: \d+\.\d\d GiB, time series: \d+\.\d\d GiB\)",
+        message,
+    )
+    assert "only 0.00 GiB are available" in message
+    for hint in ("OutputConfig(path=...)", "every=", "boreholes=", "field_steps"):
+        assert hint in message
+    assert "fls_cache_dir" in message  # increments are in RAM here
     assert not hasattr(sim, "q_nbhes")  # the run never started
 
 
@@ -542,21 +626,45 @@ def test_memory_check_skips_fls_advice_with_aggregation(
     sim = _heat_flux_sim(two_bhe_series_model, env_props, env_series, {0: [0, 1]})
     _mock_available(monkeypatch, 1)
 
-    with pytest.raises(MemoryError, match="history_path") as err:
+    with pytest.raises(MemoryError, match="OutputConfig") as err:
         sim.run(series=True)
     assert "fls_cache_dir" not in str(err.value)
 
 
-def test_memory_check_passes_with_history_on_disk(
+def test_memory_check_size_is_the_recorded_output(
     two_bhe_series_model, env_props, env_series, tmp_path, monkeypatch
 ):
-    """The same low memory is enough once the history is on disk."""
+    """The check sizes exactly the field and time series the run records:
+    one byte short raises, the exact size runs."""
     monkeypatch.chdir(tmp_path)
-    sim = _heat_flux_sim(two_bhe_series_model, env_props, env_series, {0: [0, 1]})
-    history_bytes = np.prod(sim._history_shape()) * np.dtype(np.float64).itemsize
-    _mock_available(monkeypatch, history_bytes // 2)
+    sim = _heat_flux_sim(two_bhe_series_model, env_props, env_series, {0: [0, 1]}, output=FULL)
+    results = sim.run(series=True)
+    # the field views share one block, which T_sup.base is
+    output_bytes = results["T_sup"].base.nbytes + sum(
+        results[name].nbytes for name in sim.output.variables
+    )
+
+    _mock_available(monkeypatch, output_bytes - 1)
+    with pytest.raises(MemoryError):
+        sim.run(series=True)
+    _mock_available(monkeypatch, output_bytes)
+    sim.run(series=True)
+
+
+def test_memory_check_passes_with_path(
+    two_bhe_series_model, env_props, env_series, tmp_path, monkeypatch
+):
+    """The same low memory is enough once the output goes to disk."""
+    monkeypatch.chdir(tmp_path)
+    sim = _heat_flux_sim(two_bhe_series_model, env_props, env_series, {0: [0, 1]}, output=FULL)
+    field_bytes = sim.run(series=True)["T_sup"].base.nbytes  # the whole field block
+    _mock_available(monkeypatch, field_bytes // 2)
 
     with pytest.raises(MemoryError):
         sim.run(series=True)
-    sim.run(series=True, history_path=tmp_path / "history.npy")
-    assert np.all(np.isfinite(sim.T_history))
+    on_disk = _heat_flux_sim(
+        two_bhe_series_model, env_props, env_series, {0: [0, 1]},
+        output=OutputConfig(variables="all", field_steps="all", path=tmp_path / "run"),
+    )
+    on_disk.run(series=True)
+    assert np.all(np.isfinite(on_disk.results["T_ground"]))

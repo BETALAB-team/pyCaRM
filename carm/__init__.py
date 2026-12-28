@@ -11,7 +11,7 @@ from .properties import (
 )
 from .properties import GroundGeometry, GroundMesh, GroundProperties
 from .model import PhysicalModel
-from .simulation import Simulation, HeatFluxMode
+from .simulation import Simulation, HeatFluxMode, OutputConfig, load_results
 from .fluid import Fluid
 from .external_environment import EnvironmentalProperties, EnvironmentalTimeSeries
 from .field_layout import FieldInput, Field
@@ -31,6 +31,8 @@ __all__ = [
     "PhysicalModel",
     "Simulation",
     "HeatFluxMode",
+    "OutputConfig",
+    "load_results",
     "Fluid",
     "EnvironmentalProperties",
     "EnvironmentalTimeSeries",
