@@ -72,8 +72,8 @@ Time series
 The initial condition is not included in the time series. With
 ``n_saved = n_steps // every``, row ``k`` of every series is the end of
 step ``(k + 1) * every``, and ``results["steps"]`` lists these steps.
-``n_sel`` is the number of selected boreholes, in the order of
-``results["boreholes"]``.
+``n_sel`` is the number of selected boreholes: column ``b`` is borehole
+``results["boreholes"][b]``, not borehole ``b``.
 
 .. list-table::
    :header-rows: 1
@@ -137,11 +137,21 @@ boreholes is saved, split by domain (see :doc:`discretization`). With
      - ``(n_field, n_sel, m_mesh_inf)``
      - Ground below the borehole.
 
-Row ``i`` is step ``results["field_steps"][i]``. The four arrays are views
-of one block, so they take no extra memory.
+The four arrays are views of one block, so they take no extra memory.
 
-**Shell temperature vertical profile** of borehole ``b`` at the field step
-of row ``i``:
+The first two indices are positions among what was saved, not step or
+borehole numbers. Index ``i`` is a position in ``results["field_steps"]``:
+it picks step ``results["field_steps"][i]``. Index ``b`` is a position in
+``results["boreholes"]``: it picks borehole ``results["boreholes"][b]``. With
+``field_steps=[0, 150, 276]`` and ``boreholes=[0, 5]``, borehole 5 at step
+276 is ``i = 2``, ``b = 1``:
+
+.. code-block:: python
+
+    i = list(results["field_steps"]).index(276)   # 2
+    b = list(results["boreholes"]).index(5)       # 1
+
+**Shell temperature vertical profile** of that borehole at that step:
 
 .. code-block:: python
 
