@@ -104,7 +104,7 @@ Here a synthetic seasonal + daily profile stands in for real measured data:
         At=10,
         tau=0,
         tau_y=365 * 24 * 3600,
-        tau_shift=210 * 24 * 3600,
+        tau_shift=15 * 24 * 3600,  # coldest surface on 15 January
     )
 
 .. note::
