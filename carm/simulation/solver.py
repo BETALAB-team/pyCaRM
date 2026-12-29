@@ -153,7 +153,9 @@ class Simulation:
         Kusuda-Achenbach temperature profile for lower ground layers,
         shape (n_steps, m_mesh_inf) [°C].
     T_bc : NDArray[np.float64]
-        Far-field boundary condition array, shape (n_steps, n_bhes, m_mesh) [°C].
+        Outer boundary temperature (Kusuda, plus the penalty in a multi-borehole
+        field), used only by the temperature boundary condition,
+        shape (n_steps, n_bhes, m_mesh) [°C].
     results : dict
         Output of the last ``run`` (also its return value), replaced on every
         rerun. Keys: the selected time series (``T_in``, ``T_out``, ``T_bw``,

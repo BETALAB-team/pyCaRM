@@ -202,7 +202,7 @@ def build_rhs_ground(gr_p, timesteps, T_old_ground, T_bc, adiabatic):
     b_ground = -(gr_p.C_ground / timesteps) * T_old
 
     if not adiabatic:
-        # last radial node of every depth: far-field boundary
+        # last radial node of every depth: outer boundary
         b_ground[:, -1] -= T_bc / gr_p.R_ground[:, -1]
 
     return b_ground.ravel()

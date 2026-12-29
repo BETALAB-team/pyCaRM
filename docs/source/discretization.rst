@@ -24,7 +24,7 @@ Ground domain
 -------------
 
 ``m_mesh`` axial layers, each containing ``n_mesh`` radial nodes. The domain
-extends radially from the borehole wall to the far-field boundary ``rn``.
+extends radially from the borehole wall to the outer boundary ``rn``.
 Stored row-major: all ``n_mesh`` radial nodes of axial layer 0, then layer 1,
 and so on.
 
@@ -88,14 +88,16 @@ representing the deep ground below the active borehole section.
 Initial and boundary conditions
 --------------------------------
 
-The initial temperature field and the far-field boundary condition are both
-derived from the Kusuda-Achenbach analytical model [Kusuda1965]_. At the
+The initial temperature field and the temperature imposed at the outer boundary
+are both derived from the Kusuda-Achenbach analytical model [Kusuda1965]_. At the
 start of the simulation, every node in the domain is initialised with the
 temperature predicted by this model at the corresponding depth and time. The
-same profile is used as the far-field radial boundary condition at ``rn`` for
-single-borehole mode throughout the simulation, so the outer boundary always
-follows the undisturbed seasonal ground temperature cycle rather than a fixed
-value.
+same profile is imposed at the outer boundary throughout the simulation with
+the default temperature boundary condition, so the outer boundary follows the
+undisturbed seasonal ground temperature cycle rather than a fixed value. The
+outer boundary is ``rn`` for a single borehole and the equivalent radius
+``r_eq`` in a multi-borehole field, where the penalty is added on top (see
+below).
 
 Choosing the boundary condition
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -106,8 +108,8 @@ The boundary condition at each borehole's outer boundary is chosen with
 - ``"temperature"`` (default): a first-type (Dirichlet) condition. The
   Kusuda-Achenbach temperature is imposed at the outer boundary node. In
   multi-borehole mode the FLS thermal interference model (see
-  :doc:`fls_methods`) adds the inter-borehole temperature perturbation (the
-  penalty) on top of it at each timestep.
+  :doc:`fls_methods`) adds the penalty from inter-borehole interference on
+  top of it at each timestep.
 - ``"adiabatic"``: a second-type (Neumann) condition of zero heat flux at the
   outer boundary. No FLS is computed, so the run is faster, and the FLS
   options (``fls_mode``, ``fls_image``, ``fls_aggregation``,
