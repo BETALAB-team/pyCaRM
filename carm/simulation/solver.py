@@ -113,6 +113,22 @@ class Simulation:
         warning. ``False`` uses exact full superposition, as before, with
         the FLS cache. Ignored with a single borehole. See
         :class:`~carm.thermal_interference.FiniteLineSolution`.
+    boundary_condition : str
+        Boundary condition at each borehole's outer boundary (``rn``).
+
+        - ``"temperature"`` (default): first type (Dirichlet). The Kusuda
+          temperature is imposed at the outer boundary node; in a
+          multi-borehole field the FLS penalty is added to it, to account
+          for the interference between boreholes.
+        - ``"adiabatic"``: second type (Neumann) with zero heat flux. It
+          stands for a symmetry plane between identical neighbours, so it
+          holds for a regularly spaced field where every borehole exchanges
+          the same heat. No FLS is computed.
+
+        The FLS options (``fls_mode``, ``fls_image``, ``fls_aggregation``,
+        ``fls_cache_dir``) apply only to ``"temperature"``; with
+        ``"adiabatic"`` they are ignored. Any other value raises
+        ``ValueError``.
     env : ExternalEnvironment
         Assembled external environment, built at construction time.
     T_sup_kusuda : NDArray[np.float64]
@@ -190,6 +206,7 @@ class Simulation:
     fls_cache_dir: str | Path | None = None
     fls_image: bool = True
     fls_aggregation: bool = True
+    boundary_condition: str = "temperature"  # "temperature" | "adiabatic"
     T_sup_kusuda: NDArray[np.float64] = field(init=False)
     T_middle_kusuda: NDArray[np.float64] = field(init=False)
     T_inf_kusuda: NDArray[np.float64] = field(init=False)
@@ -304,12 +321,13 @@ class Simulation:
 
             self.wc_history_borehole = copy.deepcopy(self.k_borehole_history)
 
+        if self.boundary_condition not in {"temperature", "adiabatic"}:
+            raise ValueError(
+                "boundary_condition must be 'temperature' or 'adiabatic', "
+                f"got {self.boundary_condition!r}"
+            )
         # to properly build ground rhs term
-        self.adiabatic = False
-
-        if self.model.fieldinput is not None:
-            if self.model.fieldinput.layout == "regular":
-                self.adiabatic = True
+        self.adiabatic = self.boundary_condition == "adiabatic"
 
         self.env = ExternalEnvironment(envprops=self.envprops, envinput=self.envinput)
         self.T_sup_kusuda, self.T_middle_kusuda, self.T_inf_kusuda = kusuda_achenbach(
@@ -360,7 +378,7 @@ class Simulation:
             dtype=np.float64,
         )  # dt array: (dt, 2 dt, 3 dt, 4 dt, ...., (n_steps + 1) * dt)
 
-        if len(self.model.ground) > 1 and self.model.fieldinput.layout == "irregular":
+        if len(self.model.ground) > 1 and not self.adiabatic:
             self.fls = FiniteLineSolution(
                 physicalmodel=self.model,
                 n_steps=self.n_steps,

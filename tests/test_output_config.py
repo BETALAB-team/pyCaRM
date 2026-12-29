@@ -31,7 +31,7 @@ N_STEPS = 20
 
 @pytest.fixture
 def model():
-    """Two boreholes in a regular layout (no FLS, cheap to construct)."""
+    """Two boreholes (with the adiabatic condition: no FLS, cheap to construct)."""
     fluid = Fluid(
         k_w=0.568709114496803,
         rho_w=1000.1435933169,
@@ -50,9 +50,7 @@ def model():
         Rp0=0.25,
         RppB=0.72,
     )
-    fi = FieldInput(
-        n_bhes=2, xmin=-5.0, ymin=-5.0, xmax=15.0, ymax=5.0, rb=0.075, layout="regular"
-    )
+    fi = FieldInput(n_bhes=2, xmin=-5.0, ymin=-5.0, xmax=15.0, ymax=5.0, rb=0.075)
     fi.from_array(np.array([0.0, 5.0]), np.array([0.0, 0.0]))
     return PhysicalModel(
         ground_geom=GroundGeometry(rn=None, D0=0.15, L=20.0, L_sup=1.0, L_inf=5.0),
@@ -83,7 +81,8 @@ def _simulation(model, output=None, heat_flux=False):
         kwargs = dict(Tf1=np.full((2, N_STEPS), 2.0, dtype=np.float64))
     return Simulation(
         model=model, envprops=envprops, envinput=envinput,
-        timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, output=output, **kwargs,
+        timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, output=output,
+        boundary_condition="adiabatic", **kwargs,
     )
 
 

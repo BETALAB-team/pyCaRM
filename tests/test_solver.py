@@ -5,7 +5,7 @@ Tests for the simulation orchestrator module.
 Covers: Simulation.__post_init__ — input validation (heat_flux/Tf1
 combinations, mw_tot/Tf1 shape checks, environmental time series length,
 water_input/soil-moisture prerequisites, fls_mode validation), and the
-derived state it builds at construction time (adiabatic flag, FLS
+derived state it builds at construction time (boundary condition, FLS
 instantiation, Kusuda-Achenbach profile shapes, boundary condition shape).
 
 These are unit tests on construction, plus ``Simulation.run()``'s own
@@ -129,10 +129,8 @@ def _model_single(ground_mesh, stratification, borehole, fluid, rn=5.0):
     )
 
 
-def _model_multi(ground_mesh, stratification, borehole, fluid, layout):
-    fi = FieldInput(
-        n_bhes=2, xmin=-5.0, ymin=-5.0, xmax=15.0, ymax=5.0, rb=0.075, layout=layout
-    )
+def _model_multi(ground_mesh, stratification, borehole, fluid):
+    fi = FieldInput(n_bhes=2, xmin=-5.0, ymin=-5.0, xmax=15.0, ymax=5.0, rb=0.075)
     fi.from_array(np.array([0.0, 5.0]), np.array([0.0, 0.0]))
     return PhysicalModel(
         ground_geom=GroundGeometry(rn=None, D0=0.15, L=20.0, L_sup=1.0, L_inf=5.0),
@@ -151,13 +149,8 @@ def model_single(ground_mesh, stratification, single_utube, fluid):
 
 
 @pytest.fixture
-def model_multi_regular(ground_mesh, stratification, single_utube, fluid):
-    return _model_multi(ground_mesh, stratification, single_utube, fluid, "regular")
-
-
-@pytest.fixture
-def model_multi_irregular(ground_mesh, stratification, single_utube, fluid):
-    return _model_multi(ground_mesh, stratification, single_utube, fluid, "irregular")
+def model_multi(ground_mesh, stratification, single_utube, fluid):
+    return _model_multi(ground_mesh, stratification, single_utube, fluid)
 
 
 # ============================================================
@@ -227,45 +220,45 @@ def test_single_borehole_tf1_wrong_n_steps(model_single, env_props, env_series):
         )
 
 
-def test_multi_borehole_mw_tot_must_match_n_bhes(model_multi_regular, env_props, env_series):
+def test_multi_borehole_mw_tot_must_match_n_bhes(model_multi, env_props, env_series):
     mw_tot = np.full((1, N_STEPS), 0.2, dtype=np.float64)  # should be (2, N_STEPS)
     Tf1 = np.full((2, N_STEPS), 2.0, dtype=np.float64)
     with pytest.raises(ValueError):
         Simulation(
-            model=model_multi_regular, envprops=env_props, envinput=env_series,
+            model=model_multi, envprops=env_props, envinput=env_series,
             timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=Tf1,
         )
 
 
-def test_multi_borehole_valid_shapes(model_multi_regular, env_props, env_series):
+def test_multi_borehole_valid_shapes(model_multi, env_props, env_series):
     mw_tot = np.full((2, N_STEPS), 0.2, dtype=np.float64)
     Tf1 = np.full((2, N_STEPS), 2.0, dtype=np.float64)
     sim = Simulation(
-        model=model_multi_regular, envprops=env_props, envinput=env_series,
+        model=model_multi, envprops=env_props, envinput=env_series,
         timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=Tf1,
     )
     assert sim.mw_tot.shape == (2, N_STEPS)
 
 
 def test_multi_borehole_groups_mw_tot_must_match_n_groups(
-    model_multi_irregular, env_props, env_series
+    model_multi, env_props, env_series
 ):
     groups = {0: [0, 1]}  # 1 group, not 2 independent boreholes
     mw_tot = np.full((2, N_STEPS), 0.2, dtype=np.float64)  # should be (1, N_STEPS)
     Tf1 = np.full((1, N_STEPS), 2.0, dtype=np.float64)
     with pytest.raises(ValueError):
         Simulation(
-            model=model_multi_irregular, envprops=env_props, envinput=env_series,
+            model=model_multi, envprops=env_props, envinput=env_series,
             timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=Tf1, groups=groups,
         )
 
 
-def test_multi_borehole_groups_valid_shapes(model_multi_irregular, env_props, env_series):
+def test_multi_borehole_groups_valid_shapes(model_multi, env_props, env_series):
     groups = {0: [0, 1]}
     mw_tot = np.full((1, N_STEPS), 0.2, dtype=np.float64)
     Tf1 = np.full((1, N_STEPS), 2.0, dtype=np.float64)
     sim = Simulation(
-        model=model_multi_irregular, envprops=env_props, envinput=env_series,
+        model=model_multi, envprops=env_props, envinput=env_series,
         timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=Tf1, groups=groups,
     )
     assert sim.groups == groups
@@ -371,37 +364,29 @@ def test_water_input_shorter_than_n_steps_raises(
 
 
 # ============================================================
-# Simulation — adiabatic flag
+# Simulation — boundary condition
 # ============================================================
 
-def test_adiabatic_false_for_single_borehole(model_single, env_props, env_series):
+def test_unknown_boundary_condition_raises(model_single, env_props, env_series):
+    mw_tot = np.full((1, N_STEPS), 0.2, dtype=np.float64)
+    Tf1 = np.full((1, N_STEPS), 2.0, dtype=np.float64)
+    with pytest.raises(ValueError, match="boundary_condition"):
+        Simulation(
+            model=model_single, envprops=env_props, envinput=env_series,
+            timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=Tf1,
+            boundary_condition="regular",
+        )
+
+
+def test_single_borehole_accepts_adiabatic(model_single, env_props, env_series):
     mw_tot = np.full((1, N_STEPS), 0.2, dtype=np.float64)
     Tf1 = np.full((1, N_STEPS), 2.0, dtype=np.float64)
     sim = Simulation(
         model=model_single, envprops=env_props, envinput=env_series,
         timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=Tf1,
+        boundary_condition="adiabatic",
     )
-    assert sim.adiabatic is False
-
-
-def test_adiabatic_true_for_regular_layout(model_multi_regular, env_props, env_series):
-    mw_tot = np.full((2, N_STEPS), 0.2, dtype=np.float64)
-    Tf1 = np.full((2, N_STEPS), 2.0, dtype=np.float64)
-    sim = Simulation(
-        model=model_multi_regular, envprops=env_props, envinput=env_series,
-        timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=Tf1,
-    )
-    assert sim.adiabatic is True
-
-
-def test_adiabatic_false_for_irregular_layout(model_multi_irregular, env_props, env_series):
-    mw_tot = np.full((2, N_STEPS), 0.2, dtype=np.float64)
-    Tf1 = np.full((2, N_STEPS), 2.0, dtype=np.float64)
-    sim = Simulation(
-        model=model_multi_irregular, envprops=env_props, envinput=env_series,
-        timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=Tf1,
-    )
-    assert sim.adiabatic is False
+    assert sim.fls is None
 
 
 # ============================================================
@@ -429,21 +414,22 @@ def test_fls_not_built_for_single_borehole(model_single, env_props, env_series):
     assert sim.fls is None
 
 
-def test_fls_not_built_for_regular_layout(model_multi_regular, env_props, env_series):
+def test_fls_not_built_with_adiabatic_condition(model_multi, env_props, env_series):
     mw_tot = np.full((2, N_STEPS), 0.2, dtype=np.float64)
     Tf1 = np.full((2, N_STEPS), 2.0, dtype=np.float64)
     sim = Simulation(
-        model=model_multi_regular, envprops=env_props, envinput=env_series,
+        model=model_multi, envprops=env_props, envinput=env_series,
         timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=Tf1,
+        boundary_condition="adiabatic",
     )
     assert sim.fls is None
 
 
-def test_fls_built_for_irregular_multi_borehole(model_multi_irregular, env_props, env_series):
+def test_fls_built_by_default_for_multi_borehole(model_multi, env_props, env_series):
     mw_tot = np.full((2, N_STEPS), 0.2, dtype=np.float64)
     Tf1 = np.full((2, N_STEPS), 2.0, dtype=np.float64)
     sim = Simulation(
-        model=model_multi_irregular, envprops=env_props, envinput=env_series,
+        model=model_multi, envprops=env_props, envinput=env_series,
         timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=Tf1,
         fls_aggregation=False,
     )
@@ -451,11 +437,11 @@ def test_fls_built_for_irregular_multi_borehole(model_multi_irregular, env_props
     assert sim.fls.response_matrix.shape == (N_STEPS + 1, 2, 2)
 
 
-def test_fls_cache_dir_reaches_fls(model_multi_irregular, env_props, env_series, tmp_path):
+def test_fls_cache_dir_reaches_fls(model_multi, env_props, env_series, tmp_path):
     mw_tot = np.full((2, N_STEPS), 0.2, dtype=np.float64)
     Tf1 = np.full((2, N_STEPS), 2.0, dtype=np.float64)
     sim = Simulation(
-        model=model_multi_irregular, envprops=env_props, envinput=env_series,
+        model=model_multi, envprops=env_props, envinput=env_series,
         timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=Tf1,
         fls_cache_dir=tmp_path / "fls_cache", fls_aggregation=False,
     )
@@ -464,12 +450,12 @@ def test_fls_cache_dir_reaches_fls(model_multi_irregular, env_props, env_series,
     assert isinstance(sim.fls._response_increments, np.memmap)
 
 
-def test_fls_cache_dir_ignored_with_aggregation(model_multi_irregular, env_props, env_series, tmp_path):
+def test_fls_cache_dir_ignored_with_aggregation(model_multi, env_props, env_series, tmp_path):
     mw_tot = np.full((2, N_STEPS), 0.2, dtype=np.float64)
     Tf1 = np.full((2, N_STEPS), 2.0, dtype=np.float64)
     with pytest.warns(UserWarning, match="fls_cache_dir is ignored"):
         Simulation(
-            model=model_multi_irregular, envprops=env_props, envinput=env_series,
+            model=model_multi, envprops=env_props, envinput=env_series,
             timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=Tf1,
             fls_cache_dir=tmp_path / "fls_cache",
         )
@@ -477,33 +463,33 @@ def test_fls_cache_dir_ignored_with_aggregation(model_multi_irregular, env_props
 
 
 @pytest.mark.parametrize("fls_image", [True, False])
-def test_fls_image_reaches_fls(model_multi_irregular, env_props, env_series, fls_image):
+def test_fls_image_reaches_fls(model_multi, env_props, env_series, fls_image):
     mw_tot = np.full((2, N_STEPS), 0.2, dtype=np.float64)
     Tf1 = np.full((2, N_STEPS), 2.0, dtype=np.float64)
     sim = Simulation(
-        model=model_multi_irregular, envprops=env_props, envinput=env_series,
+        model=model_multi, envprops=env_props, envinput=env_series,
         timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=Tf1,
         fls_image=fls_image,
     )
     assert sim.fls.fls_image is fls_image
 
 
-def test_fls_image_on_by_default(model_multi_irregular, env_props, env_series):
+def test_fls_image_on_by_default(model_multi, env_props, env_series):
     mw_tot = np.full((2, N_STEPS), 0.2, dtype=np.float64)
     Tf1 = np.full((2, N_STEPS), 2.0, dtype=np.float64)
     sim = Simulation(
-        model=model_multi_irregular, envprops=env_props, envinput=env_series,
+        model=model_multi, envprops=env_props, envinput=env_series,
         timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=Tf1,
     )
     assert sim.fls_image is True
     assert sim.fls.fls_image is True
 
 
-def test_fls_aggregation_on_by_default(model_multi_irregular, env_props, env_series):
+def test_fls_aggregation_on_by_default(model_multi, env_props, env_series):
     mw_tot = np.full((2, N_STEPS), 0.2, dtype=np.float64)
     Tf1 = np.full((2, N_STEPS), 2.0, dtype=np.float64)
     sim = Simulation(
-        model=model_multi_irregular, envprops=env_props, envinput=env_series,
+        model=model_multi, envprops=env_props, envinput=env_series,
         timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=Tf1,
     )
     assert sim.fls_aggregation is True
@@ -562,7 +548,7 @@ def test_heat_flux_mode_single_borehole_wrong_n_steps(model_single, env_props, e
 
 
 def test_heat_flux_mode_multi_borehole_groups_shape_mismatch(
-    model_multi_irregular, env_props, env_series
+    model_multi, env_props, env_series
 ):
     groups = {0: [0, 1]}  # 1 group, so mw_tot must have 1 row, not 2
     Q_buildings = np.full(N_STEPS, 1000.0, dtype=np.float64)
@@ -571,20 +557,20 @@ def test_heat_flux_mode_multi_borehole_groups_shape_mismatch(
     mw_tot = np.full((2, N_STEPS), 0.2, dtype=np.float64)
     with pytest.raises(ValueError):
         Simulation(
-            model=model_multi_irregular, envprops=env_props, envinput=env_series,
+            model=model_multi, envprops=env_props, envinput=env_series,
             timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=None, groups=groups,
             heat_flux_mode=heat_flux_mode,
         )
 
 
-def test_heat_flux_mode_multi_borehole_shape_mismatch(model_multi_regular, env_props, env_series):
+def test_heat_flux_mode_multi_borehole_shape_mismatch(model_multi, env_props, env_series):
     Q_buildings = np.full(N_STEPS, 1000.0, dtype=np.float64)
     T_supply = np.full(N_STEPS, 45.0, dtype=np.float64)
     heat_flux_mode = HeatFluxMode(Q_buildings=Q_buildings, T_supply=T_supply)
     mw_tot = np.full((1, N_STEPS), 0.2, dtype=np.float64)  # should be (2, N_STEPS)
     with pytest.raises(ValueError):
         Simulation(
-            model=model_multi_regular, envprops=env_props, envinput=env_series,
+            model=model_multi, envprops=env_props, envinput=env_series,
             timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=None,
             heat_flux_mode=heat_flux_mode,
         )
@@ -598,11 +584,11 @@ def test_heat_flux_mode_multi_borehole_shape_mismatch(model_multi_regular, env_p
 # stay cheap despite exercising run() rather than just __post_init__.
 # ============================================================
 
-def test_run_series_without_groups_raises(model_multi_irregular, env_props, env_series):
+def test_run_series_without_groups_raises(model_multi, env_props, env_series):
     mw_tot = np.full((2, N_STEPS), 0.2, dtype=np.float64)
     Tf1 = np.full((2, N_STEPS), 2.0, dtype=np.float64)
     sim = Simulation(
-        model=model_multi_irregular, envprops=env_props, envinput=env_series,
+        model=model_multi, envprops=env_props, envinput=env_series,
         timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=Tf1,
     )
     with pytest.raises(ValueError):
@@ -614,9 +600,7 @@ def test_run_series_disconnected_group_raises(
 ):
     """Borehole 1 sits geometrically between 0 and 2, so their Voronoi cells
     never touch; grouping them in series must be rejected."""
-    fi = FieldInput(
-        n_bhes=3, xmin=-5.0, ymin=-5.0, xmax=15.0, ymax=5.0, rb=0.075, layout="irregular"
-    )
+    fi = FieldInput(n_bhes=3, xmin=-5.0, ymin=-5.0, xmax=15.0, ymax=5.0, rb=0.075)
     fi.from_array(np.array([0.0, 5.0, 10.0]), np.array([0.0, 0.0, 0.0]))
     model = PhysicalModel(
         ground_geom=GroundGeometry(rn=None, D0=0.15, L=20.0, L_sup=1.0, L_inf=5.0),
@@ -634,11 +618,11 @@ def test_run_series_disconnected_group_raises(
         sim.run(series=True)
 
 
-def test_run_multi_borehole_no_flags_raises(model_multi_irregular, env_props, env_series):
+def test_run_multi_borehole_no_flags_raises(model_multi, env_props, env_series):
     mw_tot = np.full((2, N_STEPS), 0.2, dtype=np.float64)
     Tf1 = np.full((2, N_STEPS), 2.0, dtype=np.float64)
     sim = Simulation(
-        model=model_multi_irregular, envprops=env_props, envinput=env_series,
+        model=model_multi, envprops=env_props, envinput=env_series,
         timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=Tf1,
     )
     with pytest.raises(ValueError):

@@ -103,9 +103,7 @@ def env_series():
 
 @pytest.fixture
 def two_bhe_series_model(ground_mesh, stratification, borehole, fluid):
-    fi = FieldInput(
-        n_bhes=2, xmin=-5.0, ymin=-5.0, xmax=15.0, ymax=5.0, rb=0.075, layout="irregular"
-    )
+    fi = FieldInput(n_bhes=2, xmin=-5.0, ymin=-5.0, xmax=15.0, ymax=5.0, rb=0.075)
     fi.from_array(np.array([0.0, 5.0]), np.array([0.0, 0.0]))
     return PhysicalModel(
         ground_geom=GroundGeometry(rn=None, D0=0.15, L=20.0, L_sup=1.0, L_inf=5.0),

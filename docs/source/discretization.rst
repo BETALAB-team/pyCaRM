@@ -97,12 +97,37 @@ single-borehole mode throughout the simulation, so the outer boundary always
 follows the undisturbed seasonal ground temperature cycle rather than a fixed
 value.
 
-In multi-borehole mode (with series connection or irregular spacing) the 
-far-field boundary is updated at each timestep by the FLS thermal interference 
-model (see :doc:`fls_methods`), which adds thevinter-borehole temperature 
-perturbation on top of the Kusuda-Achenbach baseline. If the boreholes are
-regularly spaced and connected in parallel, the adiabatic condition will be 
-used at mid-distance between adjacent boreholes.
+Choosing the boundary condition
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The boundary condition at each borehole's outer boundary is chosen with
+``Simulation(boundary_condition=...)``:
+
+- ``"temperature"`` (default): a first-type (Dirichlet) condition. The
+  Kusuda-Achenbach temperature is imposed at the outer boundary node. In
+  multi-borehole mode the FLS thermal interference model (see
+  :doc:`fls_methods`) adds the inter-borehole temperature perturbation (the
+  penalty) on top of it at each timestep.
+- ``"adiabatic"``: a second-type (Neumann) condition of zero heat flux at the
+  outer boundary. No FLS is computed, so the run is faster, and the FLS
+  options (``fls_mode``, ``fls_image``, ``fls_aggregation``,
+  ``fls_cache_dir``) are ignored.
+
+The adiabatic condition stands for a symmetry plane between neighbouring
+boreholes, which holds only when every borehole exchanges the same heat. Use
+it for a regularly spaced field connected in parallel with the same mass flow
+and inlet temperature in every borehole:
+
+.. code-block:: python
+
+    simulation = Simulation(..., boundary_condition="adiabatic")
+    simulation.run(parallel=True)
+
+Keep the default in every other case: irregular spacing, series connection,
+or different loads per borehole. With a single borehole the default imposes
+the Kusuda-Achenbach temperature at ``rn``; the adiabatic condition instead
+models one cell of an infinite field of identical boreholes spaced
+``2·rn`` apart.
 
 .. [Kusuda1965] Kusuda, T., Achenbach, P.R. (1965). *Earth temperature and 
    thermal diffusivity at selected stations in the United States.* 

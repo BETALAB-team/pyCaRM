@@ -104,7 +104,7 @@ def main():
     # Build model
     # -------------------------------------------------------------------------
 
-    myfield = FieldInput(n_bhes=n_bhes, xmin=x_min, ymin=y_min, xmax=x_max, ymax=y_max, rb = D0 / 2.0, layout = "irregular")
+    myfield = FieldInput(n_bhes=n_bhes, xmin=x_min, ymin=y_min, xmax=x_max, ymax=y_max, rb = D0 / 2.0)
     grid_x, grid_y = np.meshgrid(np.linspace(0, 10, 3), np.linspace(0, 10, 3))
     myfield.from_array(grid_x.ravel(), grid_y.ravel())
 
