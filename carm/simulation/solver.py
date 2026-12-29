@@ -130,6 +130,15 @@ class Simulation:
         ``fls_cache_dir``) apply only to ``"temperature"``; with
         ``"adiabatic"`` they are ignored. Any other value raises
         ``ValueError``.
+
+        With ``"adiabatic"``, ``run()`` raises a ``UserWarning`` (once,
+        before the time loop) when the condition is an approximation: a
+        series connection, mass flows (rows of ``mw_tot``) that differ
+        between boreholes, or, in parallel, inlet temperatures (rows of
+        ``Tf1``) that differ. With a single borehole it warns that the
+        model is one cell of an infinite field of identical boreholes
+        spaced ``2·rn`` apart, not an isolated borehole. Filter it with
+        :mod:`warnings` when the approximation is acceptable.
     env : ExternalEnvironment
         Assembled external environment, built at construction time.
     T_sup_kusuda : NDArray[np.float64]
@@ -478,6 +487,45 @@ class Simulation:
             else:
                 return self._run_parallel()
 
+    def _warn_adiabatic(self, series: bool) -> None:
+        """Warn when the adiabatic condition is an approximation for this run."""
+        if not self.adiabatic:
+            return
+        if len(self.model.ground) == 1:
+            warnings.warn(
+                "boundary_condition='adiabatic' with a single borehole models one "
+                "cell of an infinite field of identical boreholes spaced "
+                f"2·rn = {2 * self.model.ground_geom.rn:g} m apart, not an "
+                "isolated borehole. Use the default 'temperature' condition for "
+                "an isolated borehole.",
+                UserWarning,
+                stacklevel=4,  # run -> _run_* -> here
+            )
+            return
+        reasons = []
+        if series:
+            reasons.append("the boreholes are connected in series")
+        if not np.allclose(self.mw_tot, self.mw_tot[0]):
+            reasons.append("the mass flows differ between boreholes")
+        # NaN marks pump-off steps, equal when every borehole is off together
+        if (
+            not series
+            and self.Tf1 is not None
+            and not np.allclose(self.Tf1, self.Tf1[0], equal_nan=True)
+        ):
+            reasons.append("the inlet temperatures differ between boreholes")
+        if reasons:
+            warnings.warn(
+                "boundary_condition='adiabatic' is an approximation here: "
+                + "; ".join(reasons)
+                + ", so the boreholes don't exchange the same heat and there is "
+                "no symmetry plane between neighbours. Use the default "
+                "'temperature' condition to account for the interference with "
+                "the FLS penalty.",
+                UserWarning,
+                stacklevel=4,  # run -> _run_* -> here
+            )
+
     def _solve_borehole(
         self,
         j: int,
@@ -746,6 +794,7 @@ class Simulation:
         return self.results
 
     def _run_parallel(self) -> dict:
+        self._warn_adiabatic(series=False)
         tic = time.time()  # start simulation
 
         model = self.model
@@ -869,6 +918,7 @@ class Simulation:
         return self._finish_results()
 
     def _run_series(self) -> dict:
+        self._warn_adiabatic(series=True)
         tic = time.time()  # start simulation
 
         model = self.model

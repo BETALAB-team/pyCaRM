@@ -30,6 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- With `boundary_condition="adiabatic"`, `run()` raises a `UserWarning` when
+  the condition is an approximation: series connection, mass flows or (in
+  parallel) inlet temperatures that differ between boreholes, or a single
+  borehole, which then models one cell of an infinite field of identical
+  boreholes spaced `2·rn` apart.
 - A warning is logged when a Picard step reaches the iteration limit without
   converging.
 
