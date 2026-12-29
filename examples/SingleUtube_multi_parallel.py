@@ -84,7 +84,7 @@ def main():
     At = 10
     tau = 0
     tau_y = 365 * 24 * 3600
-    tau_shift = 210 * 24 * 3600
+    tau_shift = 15 * 24 * 3600  # coldest surface on 15 January, after the coldest air
     R_ext = 0.04
 
     Tm = 13
@@ -159,6 +159,8 @@ def main():
         model=model, envinput=env_input, timesteps=dt, n_steps=n_steps,
         envprops=env_props, mw_tot=mw_tot, Tf1=Tf1,
         output=OutputConfig(field_steps=[10, 11, 150, 151, 276]),
+        # Regular field, equal loads in parallel: the adiabatic condition holds
+        boundary_condition="adiabatic",
     )
     results = simulation.run(parallel=True)
 

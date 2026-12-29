@@ -113,6 +113,34 @@ class Simulation:
         warning. ``False`` uses exact full superposition, as before, with
         the FLS cache. Ignored with a single borehole. See
         :class:`~carm.thermal_interference.FiniteLineSolution`.
+    boundary_condition : str
+        Boundary condition at each borehole's outer boundary (``rn``, or
+        the equivalent radius in a multi-borehole field).
+
+        - ``"temperature"`` (default): first type (Dirichlet). The Kusuda
+          temperature is imposed at the outer boundary node; in a
+          multi-borehole field the FLS penalty is added to it, to account
+          for the interference between boreholes.
+        - ``"adiabatic"``: second type (Neumann) with zero heat flux. It
+          stands for a symmetry plane between identical neighbours, so it
+          holds for a regularly spaced field where every borehole exchanges
+          the same heat. No FLS is computed.
+
+        The FLS options (``fls_mode``, ``fls_image``, ``fls_aggregation``,
+        ``fls_cache_dir``) apply only to ``"temperature"``; with
+        ``"adiabatic"`` they are ignored. Any other value raises
+        ``ValueError``.
+
+        With ``"adiabatic"``, ``run()`` raises a ``UserWarning`` (once,
+        before the time loop) when the condition is an approximation: a
+        series connection, mass flows (rows of ``mw_tot``) that differ
+        between boreholes, or, in parallel, inlet temperatures (rows of
+        ``Tf1``) that differ. With a single borehole it warns that the
+        model is one cell of an infinite field of identical boreholes
+        spaced ``2·rn`` apart, not an isolated borehole. Filter it with
+        :mod:`warnings` when the approximation is acceptable. The field's
+        edge boreholes, which have no neighbour on their outer side, are an
+        approximation too, but are not warned about.
     env : ExternalEnvironment
         Assembled external environment, built at construction time.
     T_sup_kusuda : NDArray[np.float64]
@@ -125,7 +153,9 @@ class Simulation:
         Kusuda-Achenbach temperature profile for lower ground layers,
         shape (n_steps, m_mesh_inf) [°C].
     T_bc : NDArray[np.float64]
-        Far-field boundary condition array, shape (n_steps, n_bhes, m_mesh) [°C].
+        Outer boundary temperature (Kusuda, plus the penalty in a multi-borehole
+        field), used only by the temperature boundary condition,
+        shape (n_steps, n_bhes, m_mesh) [°C].
     results : dict
         Output of the last ``run`` (also its return value), replaced on every
         rerun. Keys: the selected time series (``T_in``, ``T_out``, ``T_bw``,
@@ -141,7 +171,8 @@ class Simulation:
         ``output.path``, the series and the field are float32 ``.npy``
         memmaps in that directory (see ``carm.load_results``).
     fls : FiniteLineSolution or None
-        FLS thermal interference model. ``None`` in single-borehole mode.
+        FLS thermal interference model. ``None`` in single-borehole mode
+        and with ``boundary_condition="adiabatic"``.
     gr_p_varprops : SoilMoisture or None
         Soil moisture module for ground thermophysical properties.
         Instantiated only if ``envinput.water_input`` is not ``None``.
@@ -190,6 +221,7 @@ class Simulation:
     fls_cache_dir: str | Path | None = None
     fls_image: bool = True
     fls_aggregation: bool = True
+    boundary_condition: str = "temperature"  # "temperature" | "adiabatic"
     T_sup_kusuda: NDArray[np.float64] = field(init=False)
     T_middle_kusuda: NDArray[np.float64] = field(init=False)
     T_inf_kusuda: NDArray[np.float64] = field(init=False)
@@ -304,12 +336,19 @@ class Simulation:
 
             self.wc_history_borehole = copy.deepcopy(self.k_borehole_history)
 
+        if self.boundary_condition not in {"temperature", "adiabatic"}:
+            raise ValueError(
+                "boundary_condition must be 'temperature' or 'adiabatic', "
+                f"got {self.boundary_condition!r}"
+            )
         # to properly build ground rhs term
-        self.adiabatic = False
-
-        if self.model.fieldinput is not None:
-            if self.model.fieldinput.layout == "regular":
-                self.adiabatic = True
+        self.adiabatic = self.boundary_condition == "adiabatic"
+        # for the adiabatic warnings, judged on the inputs because run() overwrites
+        # Tf1; NaN (pump off) compares equal when every borehole is off together
+        self._uneven_mw = not np.allclose(self.mw_tot, self.mw_tot[0])
+        self._uneven_tf1 = not self.heat_flux and not np.allclose(
+            self.Tf1, self.Tf1[0], equal_nan=True
+        )
 
         self.env = ExternalEnvironment(envprops=self.envprops, envinput=self.envinput)
         self.T_sup_kusuda, self.T_middle_kusuda, self.T_inf_kusuda = kusuda_achenbach(
@@ -360,7 +399,7 @@ class Simulation:
             dtype=np.float64,
         )  # dt array: (dt, 2 dt, 3 dt, 4 dt, ...., (n_steps + 1) * dt)
 
-        if len(self.model.ground) > 1 and self.model.fieldinput.layout == "irregular":
+        if len(self.model.ground) > 1 and not self.adiabatic:
             self.fls = FiniteLineSolution(
                 physicalmodel=self.model,
                 n_steps=self.n_steps,
@@ -457,6 +496,40 @@ class Simulation:
                 )
             else:
                 return self._run_parallel()
+
+    def _warn_adiabatic(self, series: bool) -> None:
+        """Warn when the adiabatic condition is an approximation for this run."""
+        if not self.adiabatic:
+            return
+        if len(self.model.ground) == 1:
+            warnings.warn(
+                "boundary_condition='adiabatic' with a single borehole models one "
+                "cell of an infinite field of identical boreholes spaced "
+                f"2·rn = {2 * self.model.ground_geom.rn:g} m apart, not an "
+                "isolated borehole. Use the default 'temperature' condition for "
+                "an isolated borehole.",
+                UserWarning,
+                stacklevel=4,  # run -> _run_* -> here
+            )
+            return
+        reasons = []
+        if series:
+            reasons.append("the boreholes are connected in series")
+        if self._uneven_mw:
+            reasons.append("the mass flows differ between boreholes")
+        if not series and self._uneven_tf1:
+            reasons.append("the inlet temperatures differ between boreholes")
+        if reasons:
+            warnings.warn(
+                "boundary_condition='adiabatic' is an approximation here: "
+                + "; ".join(reasons)
+                + ", so the boreholes don't exchange the same heat and there is "
+                "no symmetry plane between neighbours. Use the default "
+                "'temperature' condition to account for the interference with "
+                "the FLS penalty.",
+                UserWarning,
+                stacklevel=4,  # run -> _run_* -> here
+            )
 
     def _solve_borehole(
         self,
@@ -726,6 +799,7 @@ class Simulation:
         return self.results
 
     def _run_parallel(self) -> dict:
+        self._warn_adiabatic(series=False)
         tic = time.time()  # start simulation
 
         model = self.model
@@ -849,6 +923,7 @@ class Simulation:
         return self._finish_results()
 
     def _run_series(self) -> dict:
+        self._warn_adiabatic(series=True)
         tic = time.time()  # start simulation
 
         model = self.model

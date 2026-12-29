@@ -84,7 +84,7 @@ def main():
     At = 10
     tau = 0
     tau_y = 365 * 24 * 3600
-    tau_shift = 210 * 24 * 3600
+    tau_shift = 15 * 24 * 3600  # coldest surface on 15 January, after the coldest air
     R_ext = 0.04
 
     Tm = 13
@@ -104,7 +104,7 @@ def main():
     # Build model
     # -------------------------------------------------------------------------
 
-    myfield = FieldInput(n_bhes=n_bhes, xmin=x_min, ymin=y_min, xmax=x_max, ymax=y_max, rb = D0 / 2.0, layout = "irregular")
+    myfield = FieldInput(n_bhes=n_bhes, xmin=x_min, ymin=y_min, xmax=x_max, ymax=y_max, rb = D0 / 2.0)
     grid_x, grid_y = np.meshgrid(np.linspace(0, 10, 3), np.linspace(0, 10, 3))
     myfield.from_array(grid_x.ravel(), grid_y.ravel())
 

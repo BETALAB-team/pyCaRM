@@ -16,7 +16,7 @@ physical direction of the response is correct:
     or reverse sign.
 
 This is deliberately not a strict energy-conservation ledger (that would
-require re-deriving the surface/far-field/bottom boundary fluxes
+require re-deriving the surface/outer/bottom boundary fluxes
 independently, at high risk of encoding a wrong "expected" formula) — it
 checks sign and trend, which is enough to catch coupling/sign-convention
 regressions in the assembled system without duplicating solver internals.

@@ -115,10 +115,8 @@ def env_series():
 
 
 @pytest.fixture
-def two_bhe_irregular_model(ground_mesh, stratification, borehole, fluid):
-    fi = FieldInput(
-        n_bhes=2, xmin=-5.0, ymin=-5.0, xmax=15.0, ymax=5.0, rb=0.075, layout="irregular"
-    )
+def two_bhe_model(ground_mesh, stratification, borehole, fluid):
+    fi = FieldInput(n_bhes=2, xmin=-5.0, ymin=-5.0, xmax=15.0, ymax=5.0, rb=0.075)
     fi.from_array(np.array([0.0, 5.0]), np.array([0.0, 0.0]))
     return PhysicalModel(
         ground_geom=GroundGeometry(rn=None, D0=0.15, L=20.0, L_sup=1.0, L_inf=5.0),
@@ -132,10 +130,8 @@ def two_bhe_irregular_model(ground_mesh, stratification, borehole, fluid):
 
 
 @pytest.fixture
-def three_bhe_irregular_model(ground_mesh, stratification, borehole, fluid):
-    fi = FieldInput(
-        n_bhes=3, xmin=-5.0, ymin=-5.0, xmax=15.0, ymax=10.0, rb=0.075, layout="irregular"
-    )
+def three_bhe_model(ground_mesh, stratification, borehole, fluid):
+    fi = FieldInput(n_bhes=3, xmin=-5.0, ymin=-5.0, xmax=15.0, ymax=10.0, rb=0.075)
     fi.from_array(np.array([0.0, 3.0, 1.0]), np.array([0.0, 0.5, 4.0]))
     return PhysicalModel(
         ground_geom=GroundGeometry(rn=None, D0=0.15, L=20.0, L_sup=1.0, L_inf=5.0),
@@ -150,9 +146,7 @@ def three_bhe_irregular_model(ground_mesh, stratification, borehole, fluid):
 
 @pytest.fixture
 def two_bhe_irrigation_model(ground_mesh, stratification, irrigation_borehole, fluid):
-    fi = FieldInput(
-        n_bhes=2, xmin=-5.0, ymin=-5.0, xmax=15.0, ymax=5.0, rb=0.075, layout="irregular"
-    )
+    fi = FieldInput(n_bhes=2, xmin=-5.0, ymin=-5.0, xmax=15.0, ymax=5.0, rb=0.075)
     fi.from_array(np.array([0.0, 5.0]), np.array([0.0, 0.0]))
     return PhysicalModel(
         ground_geom=GroundGeometry(rn=None, D0=0.15, L=20.0, L_sup=1.0, L_inf=5.0),
@@ -170,7 +164,7 @@ def two_bhe_irrigation_model(ground_mesh, stratification, irrigation_borehole, f
 # ============================================================
 
 def test_parallel_pump_off_step_has_zero_flux(
-    two_bhe_irregular_model, env_props, env_series, tmp_path, monkeypatch
+    two_bhe_model, env_props, env_series, tmp_path, monkeypatch
 ):
     """Borehole 0 is switched off (mw_tot == 0) for one step while borehole
     1 keeps running; the off borehole must show exactly zero fluid heat
@@ -184,7 +178,7 @@ def test_parallel_pump_off_step_has_zero_flux(
     Tf1 = np.full((2, N_STEPS), TG - 5.0, dtype=np.float64)
 
     sim = Simulation(
-        model=two_bhe_irregular_model, envprops=env_props, envinput=env_series,
+        model=two_bhe_model, envprops=env_props, envinput=env_series,
         timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=Tf1,
     )
     sim.run(parallel=True)
@@ -194,7 +188,7 @@ def test_parallel_pump_off_step_has_zero_flux(
 
 
 def test_series_pump_off_step_has_zero_flux(
-    two_bhe_irregular_model, env_props, env_series, tmp_path, monkeypatch
+    two_bhe_model, env_props, env_series, tmp_path, monkeypatch
 ):
     """The single series group is switched off (mw_tot == 0) for one step;
     both boreholes in the chain share the group's flow, so both must show
@@ -208,7 +202,7 @@ def test_series_pump_off_step_has_zero_flux(
     Tf1 = np.full((1, N_STEPS), TG - 5.0, dtype=np.float64)
 
     sim = Simulation(
-        model=two_bhe_irregular_model, envprops=env_props, envinput=env_series,
+        model=two_bhe_model, envprops=env_props, envinput=env_series,
         timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=Tf1, groups=groups,
     )
     sim.run(series=True)
@@ -222,11 +216,11 @@ def test_series_pump_off_step_has_zero_flux(
 # ============================================================
 
 def test_parallel_run_with_thermal_interference_extracts_heat(
-    two_bhe_irregular_model, env_props, env_series, tmp_path, monkeypatch
+    two_bhe_model, env_props, env_series, tmp_path, monkeypatch
 ):
-    """Two independent (parallel), irregularly-laid-out boreholes build an
-    FLS thermal-interference model at construction time
-    (test_solver.py::test_fls_built_for_irregular_multi_borehole); this
+    """Two independent (parallel) boreholes with the default temperature
+    condition build an FLS thermal-interference model at construction time
+    (test_solver.py::test_fls_built_by_default_for_multi_borehole); this
     test is the only one in the suite that actually runs the Picard loop
     that consumes it (``self.fls._compute_delta_t`` perturbing the
     boundary condition each iteration), rather than just instantiating it
@@ -237,7 +231,7 @@ def test_parallel_run_with_thermal_interference_extracts_heat(
     Tf1 = np.full((2, N_STEPS), TG - 5.0, dtype=np.float64)
 
     sim = Simulation(
-        model=two_bhe_irregular_model, envprops=env_props, envinput=env_series,
+        model=two_bhe_model, envprops=env_props, envinput=env_series,
         timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=Tf1,
         output=OutputConfig(field_steps="all"),
     )
@@ -252,7 +246,7 @@ def test_parallel_run_with_thermal_interference_extracts_heat(
 
 
 def test_parallel_run_with_fls_cache_matches_uncached(
-    two_bhe_irregular_model, env_props, env_series, tmp_path, monkeypatch
+    two_bhe_model, env_props, env_series, tmp_path, monkeypatch
 ):
     """A run served from the FLS increments cache (built by a longer
     simulation of the same field) gives the same history as an uncached run."""
@@ -264,7 +258,7 @@ def test_parallel_run_with_fls_cache_matches_uncached(
         T_ext = np.full(n_steps, 10.0, dtype=np.float64)
         solar = np.full(n_steps, 200.0, dtype=np.float64)
         return Simulation(
-            model=two_bhe_irregular_model, envprops=env_props,
+            model=two_bhe_model, envprops=env_props,
             envinput=EnvironmentalTimeSeries.from_array(TG, T_ext, solar),
             timesteps=3600.0, n_steps=n_steps, mw_tot=mw_tot, Tf1=Tf1,
             fls_cache_dir=cache_dir, fls_aggregation=False,
@@ -282,7 +276,7 @@ def test_parallel_run_with_fls_cache_matches_uncached(
 
 
 def test_parallel_run_with_fls_aggregation_matches_full_superposition(
-    three_bhe_irregular_model, env_props, tmp_path, monkeypatch
+    three_bhe_model, env_props, tmp_path, monkeypatch
 ):
     """Two months of daily steps with loads that change sign: load aggregation
     and full superposition give outlet temperatures within 0.1 mK, and identical
@@ -296,7 +290,7 @@ def test_parallel_run_with_fls_aggregation_matches_full_superposition(
 
     def outlet(fls_aggregation):
         sim = Simulation(
-            model=three_bhe_irregular_model, envprops=env_props,
+            model=three_bhe_model, envprops=env_props,
             envinput=EnvironmentalTimeSeries.from_array(TG, T_ext, solar),
             timesteps=86400.0, n_steps=n_steps,
             mw_tot=np.full((3, n_steps), 0.2, dtype=np.float64), Tf1=Tf1,

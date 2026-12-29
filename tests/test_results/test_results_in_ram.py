@@ -101,7 +101,6 @@ def _model(borehole, fluid, n_bhes):
     if n_bhes > 1:
         fi = FieldInput(
             n_bhes=n_bhes, xmin=-5.0, ymin=-5.0, xmax=15.0, ymax=5.0, rb=0.075,
-            layout="irregular",
         )
         fi.from_array(np.arange(n_bhes) * 5.0, np.zeros(n_bhes))
     return PhysicalModel(

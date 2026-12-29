@@ -2,15 +2,15 @@
 """
 Finite Line Source (FLS) module.
 
-Computes the far-field thermal response of the borehole field using the
-Finite Line Source analytical model. Handles both single and multi-borehole
-configurations, superposing the heat load history either by load aggregation
-(exact means of the past loads over the cells of Claesson and Javed, 2012) or by
-full superposition of precomputed response increments.
+Computes the interference between the boreholes of a field, as the penalty at
+each borehole's outer boundary, using the Finite Line Source analytical model.
+The heat load history is superposed either by load aggregation (exact means of
+the past loads over the cells of Claesson and Javed, 2012) or by full
+superposition of precomputed response increments.
 
 The FLS uses the real part (the borehole as a line source in an infinite
 medium) and, by default, the image part (a mirrored sink above the ground
-surface). The image keeps the FLS perturbation at zero on the surface, which
+surface). The image keeps the penalty at zero on the surface, which
 then stays at the undisturbed (Kusuda) temperature.
 """
 from carm import PhysicalModel
@@ -36,8 +36,8 @@ class FiniteLineSolution:
 
     Computes the FLS response once, at construction, and at each time step
     superposes it over the heat load history to get the penalty, the
-    borehole wall temperature change due to the field. With ``aggregation`` (default) past loads are
-    averaged over aggregation cells and the response is needed only at the
+    temperature change at each borehole's outer boundary due to the field. With
+    ``aggregation`` (default) past loads are averaged over aggregation cells and the response is needed only at the
     cell edges; without it every past load is paired with its own response
     increment (full superposition). The method is described in
     :doc:`fls_methods`.
@@ -54,7 +54,7 @@ class FiniteLineSolution:
     fls_mode : str
         ``'sqrt'`` or ``'continuous'``, see :doc:`fls_methods`.
     fls_image : bool
-        ``True`` (default) adds the image part, so the FLS perturbation is
+        ``True`` (default) adds the image part, so the penalty is
         zero at the ground surface. ``False`` uses the real part only.
     aggregation : bool
         ``True`` (default) computes the penalty by load aggregation, with

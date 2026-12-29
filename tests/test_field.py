@@ -72,6 +72,15 @@ def test_field_input_invalid_bbox_y():
         FieldInput(n_bhes=4, xmin=0.0, ymin=10.0, xmax=10.0, ymax=5.0, rb=0.075)
 
 
+def test_field_input_rejects_layout():
+    """The boundary condition is chosen on the Simulation, not the field."""
+    with pytest.raises(TypeError):
+        FieldInput(
+            n_bhes=4, xmin=0.0, ymin=0.0, xmax=10.0, ymax=10.0, rb=0.075,
+            layout="regular",
+        )
+
+
 # ============================================================
 # FieldInput — from_array
 # ============================================================

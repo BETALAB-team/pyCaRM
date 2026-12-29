@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Breaking: the boundary condition at the outer boundary is chosen with
+  `Simulation(boundary_condition="temperature" | "adiabatic")`, and
+  `FieldInput(layout=...)` is removed (passing it raises `TypeError`). The
+  default is `"temperature"`: a multi-borehole field now gets the Kusuda
+  temperature plus the FLS penalty instead of the adiabatic condition, which
+  is slower and gives different results. To migrate, replace
+  `layout="regular"` (the old default) with
+  `Simulation(boundary_condition="adiabatic")`, and drop `layout="irregular"`.
 - Breaking: `run()` returns a dict of named arrays chosen with
   `Simulation(output=OutputConfig(...))`, in RAM or streamed to a directory
   read back by `carm.load_results`; `T_history`, `run(history_path=)` and
@@ -22,6 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- With `boundary_condition="adiabatic"`, `run()` raises a `UserWarning` when
+  the condition is an approximation: series connection, mass flows or (in
+  parallel) inlet temperatures that differ between boreholes, or a single
+  borehole, which then models one cell of an infinite field of identical
+  boreholes spaced `2·rn` apart.
 - A warning is logged when a Picard step reaches the iteration limit without
   converging.
 

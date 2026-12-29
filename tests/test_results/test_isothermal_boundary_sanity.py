@@ -7,10 +7,10 @@ undisturbed ground temperature, and nothing is left to drive a gradient:
 
   - above-surface convection uses ``T_ext = 13`` with ``absorptance = 0``
     and ``eps = 0``, so neither solar nor sky-radiation exchange forces
-    the surface node (see ``build_rhs_ground`` in
+    the surface node (see ``build_global_rhs`` in
     ``carm/matrix/assembly.py``, where both terms are scaled by
     ``absorptance``/``eps``);
-  - the below-ground and outer-radial far-field boundaries come from the
+  - the below-ground and outer boundaries come from the
     Kusuda-Achenbach profile (``carm/initial_conditions/kusuda.py``),
     which collapses to the constant ``Tm`` when the seasonal amplitude
     ``At = 0``; ``Tm = 13`` matches ``Tg``;
@@ -89,8 +89,7 @@ def model(fluid):
 def env_props():
     # absorptance = eps = 0: no solar/sky radiation forcing at the surface;
     # At = 0: the Kusuda-Achenbach profile collapses to the constant Tm,
-    # which fixes both the below-ground and outer-radial far-field
-    # boundaries at 13 C.
+    # which fixes both the below-ground and outer boundaries at 13 C.
     return EnvironmentalProperties(
         R_ext=0.04, absorptance=0.0, eps=0.0, At=0.0,
         tau=3600.0, tau_y=31_536_000.0, tau_shift=1_296_000.0,
