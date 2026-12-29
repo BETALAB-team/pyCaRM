@@ -138,7 +138,9 @@ class Simulation:
         ``Tf1``) that differ. With a single borehole it warns that the
         model is one cell of an infinite field of identical boreholes
         spaced ``2·rn`` apart, not an isolated borehole. Filter it with
-        :mod:`warnings` when the approximation is acceptable.
+        :mod:`warnings` when the approximation is acceptable. The field's
+        edge boreholes, which have no neighbour on their outer side, are an
+        approximation too, but are not warned about.
     env : ExternalEnvironment
         Assembled external environment, built at construction time.
     T_sup_kusuda : NDArray[np.float64]
@@ -339,6 +341,12 @@ class Simulation:
             )
         # to properly build ground rhs term
         self.adiabatic = self.boundary_condition == "adiabatic"
+        # for the adiabatic warnings, judged on the inputs because run() overwrites
+        # Tf1; NaN (pump off) compares equal when every borehole is off together
+        self._uneven_mw = not np.allclose(self.mw_tot, self.mw_tot[0])
+        self._uneven_tf1 = not self.heat_flux and not np.allclose(
+            self.Tf1, self.Tf1[0], equal_nan=True
+        )
 
         self.env = ExternalEnvironment(envprops=self.envprops, envinput=self.envinput)
         self.T_sup_kusuda, self.T_middle_kusuda, self.T_inf_kusuda = kusuda_achenbach(
@@ -505,14 +513,9 @@ class Simulation:
         reasons = []
         if series:
             reasons.append("the boreholes are connected in series")
-        if not np.allclose(self.mw_tot, self.mw_tot[0]):
+        if self._uneven_mw:
             reasons.append("the mass flows differ between boreholes")
-        # NaN marks pump-off steps, equal when every borehole is off together
-        if (
-            not series
-            and self.Tf1 is not None
-            and not np.allclose(self.Tf1, self.Tf1[0], equal_nan=True)
-        ):
+        if not series and self._uneven_tf1:
             reasons.append("the inlet temperatures differ between boreholes")
         if reasons:
             warnings.warn(

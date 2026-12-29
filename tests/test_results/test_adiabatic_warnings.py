@@ -179,3 +179,4 @@ def test_temperature_condition_does_not_warn(run, case):
     with warnings.catch_warnings():
         warnings.simplefilter("error", UserWarning)
         run(case.pop("n_bhes"), boundary_condition="temperature", **case)
+
