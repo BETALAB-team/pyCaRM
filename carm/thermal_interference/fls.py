@@ -37,9 +37,9 @@ class FiniteLineSolution:
     Computes the FLS response once, at construction, and at each time step
     superposes it over the heat load history to get the penalty, the
     temperature change at each borehole's outer boundary due to the field. With
-    ``aggregation`` (default) past loads are averaged over aggregation cells and the response is needed only at the
-    cell edges; without it every past load is paired with its own response
-    increment (full superposition). The method is described in
+    ``aggregation`` (default) past loads are averaged over aggregation cells
+    and the response is needed only at the cell edges; without it every past
+    load is paired with its own response increment (full superposition). The method is described in
     :doc:`fls_methods`.
 
     Parameters

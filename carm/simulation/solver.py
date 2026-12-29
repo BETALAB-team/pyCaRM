@@ -90,6 +90,8 @@ class Simulation:
     fls_mode : str
         FLS simulation mode. Accepts ``'sqrt'`` or ``'continuous'``.
         The first is less expensive; the latter is more accurate.
+        Ignored with a single borehole or with
+        ``boundary_condition="adiabatic"``.
     groups : dict or None
         Series groups mapping group index to ordered list of borehole indices.
         Required for series mode, ``None`` in parallel mode.
@@ -99,11 +101,14 @@ class Simulation:
         any later simulation of the same borefield (same geometry, ground
         properties and time step) reuses the saved file instead of
         recomputing it. Only used with ``fls_aggregation=False``: with load
-        aggregation it is ignored with a warning. See
+        aggregation it is ignored with a warning. Ignored with a single
+        borehole or with ``boundary_condition="adiabatic"``. See
         :class:`~carm.thermal_interference.FiniteLineSolution`.
     fls_image : bool
         ``True`` (default) adds the FLS image part. The BHE top is buried at
-        ``D = ground_geom.L_sup``. ``False`` uses the real part only. See
+        ``D = ground_geom.L_sup``. ``False`` uses the real part only.
+        Ignored with a single borehole or with
+        ``boundary_condition="adiabatic"``. See
         :class:`~carm.thermal_interference.FiniteLineSolution`.
     fls_aggregation : bool
         ``True`` (default) computes the FLS penalty by load aggregation, the
@@ -111,7 +116,8 @@ class Simulation:
         step stays roughly constant over the run, the FLS memory grows only
         with ``n_steps x n_bhes``, and ``fls_cache_dir`` is ignored with a
         warning. ``False`` uses exact full superposition, as before, with
-        the FLS cache. Ignored with a single borehole. See
+        the FLS cache. Ignored with a single borehole or with
+        ``boundary_condition="adiabatic"``. See
         :class:`~carm.thermal_interference.FiniteLineSolution`.
     boundary_condition : str
         Boundary condition at each borehole's outer boundary (``rn``, or
@@ -131,7 +137,7 @@ class Simulation:
         ``"adiabatic"`` they are ignored. Any other value raises
         ``ValueError``.
 
-        With ``"adiabatic"``, ``run()`` raises a ``UserWarning`` (once,
+        With ``"adiabatic"``, ``run()`` issues a ``UserWarning`` (once,
         before the time loop) when the condition is an approximation: a
         series connection, mass flows (rows of ``mw_tot``) that differ
         between boreholes, or, in parallel, inlet temperatures (rows of
