@@ -15,7 +15,7 @@ the ``fls_image`` parameter of :class:`~carm.simulation.Simulation` (``True``
 by default, ``False`` for the real part only). The
 real part is the borehole as a line source of length :math:`H = L` in an
 infinite medium. The image part is a sink mirrored above the ground surface:
-it keeps the FLS temperature perturbation at zero on the surface. 
+it keeps the penalty at zero on the surface. 
 The top of the borehole is buried at depth
 :math:`D = L_{sup}`, the thickness of the upper ground layer.
 

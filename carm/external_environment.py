@@ -34,11 +34,12 @@ class EnvironmentalProperties:
     At : float
         Annual amplitude of monthly average air temperature [K].
     tau : float
-        Current simulation time [s].
+        Start of the simulation, in seconds from the start of the year [s].
     tau_y : float
-        Duration of one year (315,536,000 s) [s].
+        Duration of one year (31,536,000 s) [s].
     tau_shift : float
-        Time offset to account for the date of minimum surface temperature [s].
+        Time of the minimum surface temperature, in seconds from the start of
+        the year [s].
     """
 
     R_ext: float  # W / (K * m2)
@@ -46,7 +47,7 @@ class EnvironmentalProperties:
     eps: float  # -, surface emittance
     At: float  # annual amplitude of monthly average air temperature
     tau: float  # s, time
-    tau_y: float  # 315,536,000 s, time of 1 year
+    tau_y: float  # 31,536,000 s, time of 1 year
     tau_shift: float  # s, time to account for the date of minimum surface temperature
 
     def __post_init__(self):
