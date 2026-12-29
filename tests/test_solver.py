@@ -227,6 +227,7 @@ def test_multi_borehole_mw_tot_must_match_n_bhes(model_multi, env_props, env_ser
         Simulation(
             model=model_multi, envprops=env_props, envinput=env_series,
             timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=Tf1,
+            boundary_condition="adiabatic",
         )
 
 
@@ -236,6 +237,7 @@ def test_multi_borehole_valid_shapes(model_multi, env_props, env_series):
     sim = Simulation(
         model=model_multi, envprops=env_props, envinput=env_series,
         timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=Tf1,
+        boundary_condition="adiabatic",
     )
     assert sim.mw_tot.shape == (2, N_STEPS)
 
@@ -572,7 +574,7 @@ def test_heat_flux_mode_multi_borehole_shape_mismatch(model_multi, env_props, en
         Simulation(
             model=model_multi, envprops=env_props, envinput=env_series,
             timesteps=3600.0, n_steps=N_STEPS, mw_tot=mw_tot, Tf1=None,
-            heat_flux_mode=heat_flux_mode,
+            heat_flux_mode=heat_flux_mode, boundary_condition="adiabatic",
         )
 
 

@@ -114,7 +114,8 @@ class Simulation:
         the FLS cache. Ignored with a single borehole. See
         :class:`~carm.thermal_interference.FiniteLineSolution`.
     boundary_condition : str
-        Boundary condition at each borehole's outer boundary (``rn``).
+        Boundary condition at each borehole's outer boundary (``rn``, or
+        the equivalent radius in a multi-borehole field).
 
         - ``"temperature"`` (default): first type (Dirichlet). The Kusuda
           temperature is imposed at the outer boundary node; in a
@@ -157,7 +158,8 @@ class Simulation:
         ``output.path``, the series and the field are float32 ``.npy``
         memmaps in that directory (see ``carm.load_results``).
     fls : FiniteLineSolution or None
-        FLS thermal interference model. ``None`` in single-borehole mode.
+        FLS thermal interference model. ``None`` in single-borehole mode
+        and with ``boundary_condition="adiabatic"``.
     gr_p_varprops : SoilMoisture or None
         Soil moisture module for ground thermophysical properties.
         Instantiated only if ``envinput.water_input`` is not ``None``.

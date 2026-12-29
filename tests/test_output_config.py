@@ -31,7 +31,7 @@ N_STEPS = 20
 
 @pytest.fixture
 def model():
-    """Two boreholes (with the adiabatic condition: no FLS, cheap to construct)."""
+    """Two boreholes; ``_simulation`` uses the adiabatic condition (no FLS, cheap to construct)."""
     fluid = Fluid(
         k_w=0.568709114496803,
         rho_w=1000.1435933169,
